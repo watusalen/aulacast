@@ -62,6 +62,8 @@ public struct MainDashboardView: View {
         .overlay { M3Snackbar(viewModel: viewModel) }
         .animation(M3.Mola.padrao, value: painelAberto)
         .animation(M3.Mola.padrao, value: abaSalva)
+        // Sala de espera: servidor e nome na rede sobem com o app, não com a transmissão.
+        .task { viewModel.abrirSala() }
         .task(id: chavePrevia) {
             await manterPreviaDaFonteAtualizada()
         }
@@ -264,11 +266,12 @@ public struct MainDashboardView: View {
         }
     }
 
-    private enum EstadoDaAula { case aoVivo, pausada, interrompida, foraDoAr }
+    private enum EstadoDaAula { case aoVivo, pausada, interrompida, salaAberta, foraDoAr }
 
     private var estadoDaAula: EstadoDaAula {
         if viewModel.isStreaming { return viewModel.isPaused ? .pausada : .aoVivo }
-        return viewModel.isSessionOpen ? .interrompida : .foraDoAr
+        if viewModel.isSessionOpen { return .interrompida }
+        return viewModel.isRoomOpen ? .salaAberta : .foraDoAr
     }
 
     private func chipDeEstado(compacto: Bool) -> some View {
@@ -277,6 +280,7 @@ public struct MainDashboardView: View {
             case .aoVivo: return (M3.tertiaryContainer, M3.onTertiaryContainer, "Ao vivo")
             case .pausada: return (M3.warningContainer, M3.onWarningContainer, "Pausada")
             case .interrompida: return (M3.errorContainer, M3.onErrorContainer, "Interrompida")
+            case .salaAberta: return (M3.secondaryContainer, M3.onSecondaryContainer, "Sala aberta")
             case .foraDoAr: return (M3.surfaceContainerHighest, M3.onSurfaceVariant, "Fora do ar")
             }
         }()

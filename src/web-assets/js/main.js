@@ -100,7 +100,7 @@ export class AulaCastApp {
 
     this.presence = new PresenceReporter((mensagem) => this.socket.send(mensagem));
 
-    /** 'live' | 'paused' | 'ended': as métricas só correm com a aula ao vivo. */
+    /** 'idle' | 'live' | 'paused' | 'ended': as métricas só correm com a aula ao vivo. */
     this.estadoDaTransmissao = 'live';
     this.metricas = new MetricsReporter({
       enviar: (mensagem) => this.socket.send(mensagem),
@@ -346,6 +346,11 @@ export class AulaCastApp {
         break;
       case 'ended':
         this.ui.showStreamEnded();
+        this.videoPlayer?.stop();
+        break;
+      // Sala de espera: o anfitrião ainda não transmitiu. Sem vídeo e sem texto de "encerrada".
+      case 'idle':
+        this.ui.showWaiting();
         this.videoPlayer?.stop();
         break;
       case 'live':

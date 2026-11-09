@@ -13,7 +13,7 @@ public final class MainViewModel: ObservableObject {
 
     /// O endereço como a turma digita.
     ///
-    /// Enquanto a transmissão está no ar, mostra `<nome>:<porta>` com o nome mDNS que o
+    /// Enquanto a sala está aberta, mostra `<nome>:<porta>` com o nome mDNS que o
     /// `MDNSHostnameService` registrou e o sistema **confirmou** (`aulacast.local` ou, se
     /// outro professor já o usa na rede, `aulacast-2.local` etc.) — funciona em
     /// Chrome/Edge/Safari sem nenhuma configuração. Antes da sessão abrir, ou enquanto
@@ -25,7 +25,7 @@ public final class MainViewModel: ObservableObject {
     /// de verdade é substituir o conjunto de regras de firewall do sistema inteiro, o que
     /// não vale o risco para este app.
     public var displayAddress: String {
-        if isSessionOpen, let nome = mdnsHostname {
+        if isRoomOpen, let nome = mdnsHostname {
             return "\(nome):\(serverService.port)"
         }
         return serverURLString.replacingOccurrences(of: "http://", with: "")
@@ -34,7 +34,12 @@ public final class MainViewModel: ObservableObject {
     @Published public var streamStartedAt: Date?
     @Published public var latestPreviewImage: NSImage?
 
-    /// Servidor no ar e alunos conectados, mesmo que a captura tenha caído.
+    /// Sala de espera aberta: servidor HTTP/WebSocket, Bonjour e nome mDNS no ar (ADR-010).
+    /// Sobe na abertura do app e só cai se o servidor falhar; transmitir e parar não a mexem.
+    @Published public private(set) var isRoomOpen: Bool = false
+
+    /// Há uma transmissão em andamento ou interrompida: começou e ninguém a encerrou. Não
+    /// diz nada sobre o servidor (ver `isRoomOpen`).
     ///
     /// Depois que a captura cai sozinha `isStreaming` vira falso, mas o servidor e a
     /// proteção contra o sono continuam segurados de propósito. Sem este estado o painel só
@@ -228,7 +233,7 @@ public final class MainViewModel: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
 
-    /// Registra `aulacast.local` na rede enquanto a transmissão está no ar.
+    /// Registra `aulacast.local` na rede enquanto a sala está aberta.
     private let mdnsService: HostnameAdvertisingProtocol
     /// IP para o qual o nome `.local` foi registrado; `nil` fora da sessão.
     private var ipDoNome: String?
@@ -284,6 +289,7 @@ public final class MainViewModel: ObservableObject {
         self.captureService.lifecycleObserver = self
         self.encoderService.outputReceiver = self
         self.h264EncoderService.h264OutputReceiver = self.fmp4Packager
+        self.h264EncoderService.framesPerSecond = captureService.frameRate
         self.fmp4Packager.outputReceiver = self
         self.serverService.onVideoViewerNeedsKeyFrame = { [weak self] in
             self?.h264EncoderService.forceNextKeyFrame()
@@ -456,6 +462,11 @@ public final class MainViewModel: ObservableObject {
             // A tentativa vingou: se a tela ainda estava pedindo autorização, não pede mais.
             liberarPermissao()
 
+            // Antes da captura: o primeiro quadro pode chegar ao encoder antes de `startCapture`
+            // voltar, e a sessão dele nasce com o fps de agora (o padrão de 30 dobraria a taxa de
+            // bits alvo de uma captura a 15 fps pela transmissão inteira).
+            h264EncoderService.framesPerSecond = captureService.frameRate
+
             await captureService.startCapture()
 
             // A captura pode falhar mesmo com a permissão concedida (monitor desconectado,
@@ -474,59 +485,129 @@ public final class MainViewModel: ObservableObject {
 
             // Sessão nova de verdade — não uma retomada depois da captura cair sozinha, que
             // mantém `isSessionOpen` true com o servidor de pé enquanto o professor clica em
-            // "Iniciar Transmissão" de novo (ver `serverService.start()`). Só numa sessão nova
+            // "Iniciar Transmissão" de novo (a sala segue aberta, ADR-010). Só numa sessão nova
             // o histórico permanente de "quantos alunos passaram pela aula" deve zerar; numa
             // retomada, quem já baixou ou já entrou continua contando.
             let éSessãoNova = !isSessionOpen
 
-            do {
-                prepararMetricasDaSessao()
-                try serverService.start()
-                advertiserService.startAdvertising()
-                // A taxa de bits do H.264 sai do fps escolhido; vale na criação da sessão do encoder.
-                h264EncoderService.framesPerSecond = captureService.frameRate
-                let ipAtual = serverService.localIPAddress
-                mdnsService.start(ip: ipAtual)
-                ipDoNome = ipAtual
-                self.systemActivity.beginTransmission(
-                    reason: "Transmitindo a tela para os participantes na rede local"
-                )
-                self.isStreaming = true
-                self.isSessionOpen = true
-                if éSessãoNova {
-                    clientManager.reiniciarHistoricoDaAula()
-                }
-                self.isPaused = false
-                self.pausadoPorqueAJanelaSumiu = false
-                ledger.reset()
-                chamadaJaSalva = false
-                ledger.setAccruing(true)
-                self.streamState.reset()
-                self.streamStartedAt = Date()
-                self.updateServerURL()
-
-                // Avisa quem já estava conectado que a aula voltou.
-                //
-                // Quando a captura cai sozinha, o servidor segue no ar de propósito e os
-                // alunos recebem STREAM_ENDED: a página deles para de pedir vídeo e mostra
-                // o motivo. Sem este aviso de volta, o WebSocket nunca cai, nada reinicia o
-                // vídeo e a turma inteira ficava na tela de "Transmissão encerrada" mesmo
-                // com o professor já transmitindo de novo — só recarregando a página resolvia.
-                serverService.broadcastControlMessage(type: "STREAM_STARTED", payload: nil)
-            } catch {
+            // A sala normalmente já está aberta desde a abertura do app; aqui só se reabre se
+            // ela caiu (porta ocupada, falha do servidor). Subir de novo é seguro.
+            abrirSala()
+            guard isRoomOpen else {
                 // O servidor não subiu: desfaz a captura em vez de deixá-la rodando à toa.
                 await captureService.stopCapture()
-                self.streamErrorMessage = "Outro aplicativo está usando a conexão necessária (porta \(serverService.port)). Feche-o e tente de novo."
+                return
             }
+
+            // Zera os tempos ANTES de fechar o arquivo da espera: o `fim` dele não pode repetir os
+            // tempos por participante da transmissão anterior. Quem está conectado fica e conta daqui.
+            ledger.reset()
+            prepararMetricasDaSessao()
+            // Um arquivo de métricas por transmissão, com a captura de agora.
+            serverService.reabrirSessaoDeMetricas()
+            self.systemActivity.beginTransmission(
+                reason: "Transmitindo a tela para os participantes na rede local"
+            )
+            self.isStreaming = true
+            self.isSessionOpen = true
+            if éSessãoNova {
+                // Quem já entrou na sala de espera continua contando em "X de Y baixaram".
+                clientManager.reiniciarHistoricoMantendoConectados()
+            }
+            self.isPaused = false
+            self.pausadoPorqueAJanelaSumiu = false
+            chamadaJaSalva = false
+            ledger.setAccruing(true)
+            self.streamState.reset()
+            self.streamStartedAt = Date()
+            self.updateServerURL()
+
+            // Avisa quem já estava conectado (na sala de espera, ou depois de a captura
+            // cair e a turma receber STREAM_ENDED) que a transmissão começou: sem isto o
+            // WebSocket nunca cai, nada reinicia o vídeo e a página seguiria no aviso
+            // anterior até recarregar.
+            serverService.broadcastControlMessage(type: "STREAM_STARTED", payload: nil)
         }
     }
 
+    /// Abre a sala de espera: servidor, Bonjour e nome mDNS. Idempotente; chamado na abertura
+    /// do app e, de novo, por `startStream()` se a sala caiu. Falha vira recado, sem travar.
+    public func abrirSala() {
+        guard !isRoomOpen else { return }
+        do {
+            prepararMetricasDaSessao()
+            try serverService.start()
+        } catch {
+            let recado = "Outro aplicativo está usando a conexão necessária (porta \(serverService.port)). Feche-o: o AulaCast tenta de novo sozinho"
+            recadoDaSala = recado
+            streamErrorMessage = recado
+            agendarReaberturaDaSala()
+            return
+        }
+        reaberturaDaSala?.cancel()
+        reaberturaDaSala = nil
+        if let recado = recadoDaSala, streamErrorMessage == recado { streamErrorMessage = nil }
+        recadoDaSala = nil
+        advertiserService.startAdvertising()
+        let ipAtual = serverService.localIPAddress
+        mdnsService.start(ip: ipAtual)
+        ipDoNome = ipAtual
+        isRoomOpen = true
+        updateServerURL()
+    }
+
+    /// Espera, em segundos, antes de cada nova tentativa de `abrirSala()` depois de uma falha; a
+    /// última vale para as seguintes. Os testes trocam por valores curtos.
+    public var esperasParaReabrirSala: [TimeInterval] = [5, 10, 30]
+    private var reaberturaDaSala: Task<Void, Never>?
+    /// Recado de falha da sala, para apagá-lo quando ela reabrir (e só ele).
+    private var recadoDaSala: String?
+
+    /// Tenta `abrirSala()` de novo, com espera crescente, enquanto não há transmissão. Termina
+    /// quando a sala abre, e é cancelada por `fecharSala()` (fechar de propósito). Uma transmissão
+    /// em início ou em andamento segura as tentativas: quem reabre, se preciso, é o `startStream()`.
+    private func agendarReaberturaDaSala() {
+        guard reaberturaDaSala == nil, !isRoomOpen else { return }
+        reaberturaDaSala = Task { [weak self] in
+            var tentativa = 0
+            while !Task.isCancelled {
+                guard let esperas = self?.esperasParaReabrirSala, !esperas.isEmpty else { return }
+                let espera = esperas[min(tentativa, esperas.count - 1)]
+                tentativa += 1
+                try? await Task.sleep(nanoseconds: UInt64(max(0, espera) * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                if self.isRoomOpen { break }
+                if self.isStarting || self.isStreaming || self.isStopping { continue }
+                self.abrirSala()
+                if self.isRoomOpen { break }
+            }
+            self?.reaberturaDaSala = nil
+        }
+    }
+
+    /// Fecha a sala: derruba servidor, Bonjour e mDNS. `deProposito` cancela a reabertura
+    /// automática; o servidor que cai sozinho passa `false` (a reabertura é o que se quer).
+    public func fecharSala(deProposito: Bool = true) {
+        if deProposito { reaberturaDaSala?.cancel(); reaberturaDaSala = nil }
+        guard isRoomOpen else { return }
+        serverService.stop()
+        advertiserService.stopAdvertising()
+        mdnsService.stop()
+        mdnsHostname = nil
+        ipDoNome = nil
+        isRoomOpen = false
+    }
+
     /// O servidor caiu depois de subir (porta ocupada por outro app, por exemplo).
-    /// Sem alunos para receber nada, não há sessão: encerra tudo e mostra o motivo.
+    /// Sem servidor não há sala nem transmissão: encerra tudo, mostra o motivo e tenta reabrir
+    /// a sala sozinho (`agendarReaberturaDaSala`).
     private func serverDidFail(_ mensagem: String) {
-        guard isSessionOpen || isStreaming else { return }
-        stopStream()
+        guard isRoomOpen || isSessionOpen || isStreaming else { return }
+        if isSessionOpen || isStreaming { stopStream() }
+        fecharSala(deProposito: false)
+        recadoDaSala = mensagem
         streamErrorMessage = mensagem
+        agendarReaberturaDaSala()
     }
 
     public func stopStream() {
@@ -536,6 +617,7 @@ public final class MainViewModel: ObservableObject {
         guard !isStopping else { return }
         let fim = Date()
         let resumos = fotografiaDaChamada(em: fim)
+        let teveTransmissao = isSessionOpen || isStreaming
 
         // O que a tela mostra muda NA HORA do clique: nenhuma das esperas abaixo (parar a captura
         // do sistema, o servidor, o nome na rede) segura o painel em "ao vivo".
@@ -559,18 +641,19 @@ public final class MainViewModel: ObservableObject {
 
             await captureService.stopCapture()
             etapa("captura")
-            // Antes de parar o servidor: um quadro-chave em voo entre os dois resets gravaria um
+            // Antes de soltar o vídeo: um quadro-chave em voo entre os dois resets gravaria um
             // segmento de inicialização velho no servidor.
             self.fmp4Packager.reset()
-            serverService.stop()
-            etapa("servidor")
-            advertiserService.stopAdvertising()
-            etapa("bonjour")
-            mdnsService.stop()
-            etapa("mdns")
-            self.mdnsHostname = nil
-            self.ipDoNome = nil
-            // Sessão seguinte começa do zero (o empacotador já foi zerado acima).
+            // A sala continua aberta: servidor, Bonjour e mDNS ficam no ar (ADR-010). Só o que
+            // era da transmissão é encerrado; os participantes seguem conectados.
+            // Sala fechada (o servidor caiu e `serverDidFail` já a fechou): não há a quem avisar, e
+            // o aviso gravaria o estado `ended` no servidor, que a próxima sala herdaria.
+            if teveTransmissao && self.isRoomOpen {
+                serverService.broadcastControlMessage(type: "STREAM_ENDED", payload: ["reason": ""])
+            }
+            serverService.encerrarTransmissao()
+            etapa("transmissão")
+            // Transmissão seguinte começa do zero (o empacotador já foi zerado acima).
             self.h264EncoderService.forceNextKeyFrame()
             self.systemActivity.endTransmission()
             self.isSessionOpen = false
@@ -602,10 +685,10 @@ public final class MainViewModel: ObservableObject {
         serverService.broadcastControlMessage(type: isPaused ? "STREAM_PAUSED" : "STREAM_RESUMED", payload: nil)
     }
 
-    /// Relê o IP da máquina e, se a sessão estiver aberta, refaz o nome `.local` quando ele mudou.
+    /// Relê o IP da máquina e, se a sala estiver aberta, refaz o nome `.local` quando ele mudou.
     public func updateServerURL() {
         let ip = serverService.localIPAddress
-        if isSessionOpen, let registrado = ipDoNome, registrado != ip {
+        if isRoomOpen, let registrado = ipDoNome, registrado != ip {
             serverService.registrarEventoDeSessao("rede", ["de": registrado, "para": ip])
         }
         self.serverURLString = "http://\(ip):\(serverService.port)"
@@ -613,7 +696,7 @@ public final class MainViewModel: ObservableObject {
         // Trocou de rede no meio da aula: o nome `.local` seguia apontando para o IP antigo, e o
         // painel, que prefere o nome, passava a mostrar um endereço que não leva a lugar nenhum.
         // Retira o nome e o registra de novo no IP novo; até confirmar, o painel mostra o IP.
-        if isSessionOpen, let registrado = ipDoNome, registrado != ip {
+        if isRoomOpen, let registrado = ipDoNome, registrado != ip {
             mdnsHostname = nil
             mdnsService.stop()
             mdnsService.start(ip: ip)
@@ -744,6 +827,9 @@ extension MainViewModel {
 
     fileprivate func registrarMudancaDeConfiguracao() {
         caixaDeConfiguracao.definir(configDeCaptura())
+        // Também na sala de espera (a próxima sessão do encoder já nasce com o fps escolhido) e
+        // ao vivo (o encoder atualiza a sessão no lugar, sem cortar o vídeo).
+        h264EncoderService.framesPerSecond = captureService.frameRate
         let agora = configuracaoAtual()
         defer { configAnterior = agora }
         guard isSessionOpen, agora != configAnterior else { return }

@@ -3415,8 +3415,8 @@ struct AulaCastTestRunner {
 
             // Arquivo da sessão (JSONL) escrito pelo servidor.
             let nomeArquivo = caminhoSessao?.lastPathComponent ?? ""
-            assertTest(nomeArquivo.range(of: #"^sessao-\d{8}-\d{6}\.jsonl$"#, options: .regularExpression) != nil,
-                       "Arquivo da sessão: sessao-AAAAMMDD-HHmmss.jsonl (\(nomeArquivo))")
+            assertTest(nomeArquivo.range(of: #"^sessao-\d{8}-\d{6}-\d{3}(-\d+)?\.jsonl$"#, options: .regularExpression) != nil,
+                       "Arquivo da sessão: sessao-AAAAMMDD-HHmmss-mmm.jsonl (\(nomeArquivo))")
             let objetos: [[String: Any]] = ((try? String(contentsOf: caminhoSessao ?? pastaMetricas, encoding: .utf8)) ?? "")
                 .split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
             let tipos = objetos.compactMap { $0["tipo"] as? String }
@@ -3631,6 +3631,7 @@ struct AulaCastTestRunner {
         await testesMetricasRicas(assertTest)
         await testesPerfilEChamada(assertTest)
         await testesConexoesPorPessoa(assertTest)
+        await testesSalaDeEspera(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
         await testesListaPorPessoa(assertTest)
         await testesPermissaoDeTela(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
 

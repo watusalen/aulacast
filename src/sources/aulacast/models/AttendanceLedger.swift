@@ -203,7 +203,8 @@ public final class AttendanceLedger {
     public func reset(at: Date? = nil) {
         lock.lock(); defer { lock.unlock() }
         acumulado = 0
-        ultimoInstante = at ?? agoraDoSistema()
+        let instante = at ?? agoraDoSistema()
+        ultimoInstante = instante
         pessoas = pessoas.filter { $0.value.conexoes > 0 }
         porIP = porIP.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porNome = porNome.filter { pessoas[ObjectIdentifier($0.value)] != nil }
@@ -213,6 +214,10 @@ public final class AttendanceLedger {
             pessoa.naAula = 0; pessoa.aVista = 0; pessoa.saidas = 0
             pessoa.maior = 0; pessoa.trecho = 0; pessoa.desconexoes = 0
             pessoa.relogio = 0
+            // Quem ficou conectado "entra" na aula nova agora: a conexão (WebSocket) sobrevive à
+            // transmissão anterior, mas o CSV da aula nova não pode mostrar a entrada de antes.
+            // Só a pessoa muda; `registros` (lista do perfil) guardam a hora real da conexão.
+            pessoa.entrouAs = max(pessoa.entrouAs, instante)
             pessoa.ips = pessoa.ips.filter { porIP[$0] === pessoa }
             pessoa.chaves = pessoa.chaves.filter { porNome[$0] === pessoa }
         }

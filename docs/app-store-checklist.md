@@ -68,6 +68,7 @@ Se algo falhar, veja o motivo: `log stream --predicate 'subsystem == "com.apple.
 | Arquivos (NSOpenPanel / arrastar) | `files.user-selected.read-only` cobre. O acesso vale enquanto o app roda; **a validar** com arquivos de pastas diferentes. |
 | Dados do anfitrião ficam no contêiner | Métricas e listas de presença passam a ficar em `Library/Containers/<id>/Data/Documents/AulaCast`. Quem já usa a versão sem sandbox não vê os arquivos antigos; não há migração. Atalho no menu. |
 | Relançar o app (permissão de tela) | Trocado de `Process`+`/usr/bin/open` para `NSWorkspace.openApplication`. **A validar** que reabre. |
+| Permissão de Rede Local | O servidor e o Bonjour agora sobem na abertura do app (ADR-010): o aviso de Rede Local do macOS aparece no primeiro lançamento, não mais na primeira transmissão. **A validar** no pacote assinado. |
 | Revisão da Apple | Risco de pedirem justificativa do servidor local e da captura de tela. Mitigação: notas de revisão acima. |
 | Manifesto de privacidade (`PrivacyInfo.xcprivacy`) | Incluído no app por `build-app.sh` (sem rastreamento, nada coletado, só `UserDefaults` com o motivo `CA92.1`); `gerar-appstore.sh` recusa o pacote sem ele. **A validar:** que o upload não aponte outra API da lista "required reason" (a busca no código achou só `UserDefaults`). |
 | Política de privacidade e App Privacy | Texto e responsável **a confirmar com o responsável/IFPI**. |

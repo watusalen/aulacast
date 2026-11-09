@@ -24,6 +24,8 @@ O **anfitrião** transmite a própria tela num Mac, e os **participantes** assis
         Bonjour (_aulacast._tcp) e aulacast.local na rede local
 ```
 
+O servidor, o Bonjour e o nome `aulacast.local` sobem assim que o app abre: quem entra antes da transmissão fica numa sala de espera ("Aguardando o anfitrião") e a tela aparece quando o anfitrião começa (ADR-010).
+
 - **Anfitrião:** app nativo macOS em Swift/SwiftUI, no estilo Material 3 Expressive.
 - **Participantes:** página web servida pelo próprio Mac. Basta digitar `aulacast.local:8080` no
   navegador (o `http://` é opcional). Para quem não resolve `.local`, o botão "Copiar link" do app

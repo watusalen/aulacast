@@ -1,6 +1,6 @@
 import Foundation
 
-/// Grava a sessão em `~/Documents/AulaCast/Metricas/sessao-AAAAMMDD-HHmmss.jsonl`: um objeto JSON por
+/// Grava a sessão em `~/Documents/AulaCast/Metricas/sessao-AAAAMMDD-HHmmss-mmm.jsonl`: um objeto JSON por
 /// linha, autoexplicativo para uma IA plotar. A 1ª linha é a `legenda` (dicionário de campos,
 /// gráficos sugeridos e um prompt pronto); depois `inicio`, `amostra`/`aluno` a cada 2 s,
 /// eventos e `fim`. Toda linha tem `tipo`, `tSeg` (segundos desde o início) e `t` (ISO 8601).
@@ -75,8 +75,15 @@ public final class MetricsFileLogger {
         inicio = t
         do {
             try FileManager.default.createDirectory(at: diretorio, withIntermediateDirectories: true)
-            let f = Self.formatador("yyyyMMdd-HHmmss").string(from: t)
-            let url = diretorio.appendingPathComponent("sessao-\(f).jsonl")
+            // Milissegundos no nome e, se ainda assim existir, um contador: `createFile` sobrescreve,
+            // e uma transmissão de menos de 1 s apagaria o arquivo da espera anterior.
+            let f = Self.formatador("yyyyMMdd-HHmmss-SSS").string(from: t)
+            var url = diretorio.appendingPathComponent("sessao-\(f).jsonl")
+            var n = 2
+            while FileManager.default.fileExists(atPath: url.path) {
+                url = diretorio.appendingPathComponent("sessao-\(f)-\(n).jsonl")
+                n += 1
+            }
             guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
                 throw CocoaError(.fileWriteUnknown)
             }

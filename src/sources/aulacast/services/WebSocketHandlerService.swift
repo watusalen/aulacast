@@ -38,11 +38,12 @@ public final class WebSocketHandlerService {
     /// Fatos estáticos do servidor mandados no `DEBUG_INFO` (só com o console de métricas ativo).
     var infoDeDepuracao: (() -> [String: Any])?
 
-    /// Último estado da transmissão anunciado à turma, repetido no CONNECTED.
+    /// Último estado da transmissão anunciado à turma, repetido no CONNECTED. Começa em
+    /// `idle` (sala de espera: ninguém transmitiu ainda).
     ///
     /// Sem isto, quem reconectava (ou entrava no meio da aula) com a transmissão pausada
     /// ou encerrada via o último quadro congelado como se a aula estivesse ao vivo.
-    private var estadoDaTransmissao: [String: String] = ["stream": "live"]
+    private var estadoDaTransmissao: [String: String] = ["stream": "idle"]
     /// Arquivos que a turma pode baixar, já no formato da mensagem. Vai também no
     /// CONNECTED: quem entra depois do professor compartilhar precisa ver a lista.
     private var arquivos: [[String: Any]] = []
@@ -344,7 +345,7 @@ public final class WebSocketHandlerService {
 
     public func reset() {
         lock.lock()
-        estadoDaTransmissao = ["stream": "live"]
+        estadoDaTransmissao = ["stream": "idle"]
         infoDaConexao.removeAll()
         entradaPendente.removeAll()
         lock.unlock()

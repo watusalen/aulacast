@@ -62,8 +62,27 @@ public final class H264FrameEncoder: VideoEncoderProtocol {
     private static let esperaDoReenvioNs: UInt64 = 60_000_000
 
     /// Quadros por segundo da captura (`ScreenCaptureService.frameRate`). Entra no cálculo da taxa
-    /// de bits e do intervalo entre quadros-chave; vale na próxima (re)criação da sessão.
-    public var framesPerSecond: Int = 30
+    /// de bits e do intervalo entre quadros-chave. Mudar com a sessão já criada atualiza a sessão
+    /// do VideoToolbox no lugar (sem recriá-la: nada de novo segmento de inicialização nem corte
+    /// no vídeo), e `aplicado` já reflete o novo valor. Protegido por `vooLock`.
+    public var framesPerSecond: Int {
+        get { vooLock.lock(); defer { vooLock.unlock() }; return fpsPedido }
+        set {
+            vooLock.lock()
+            guard newValue != fpsPedido else { vooLock.unlock(); return }
+            fpsPedido = newValue
+            if let (l, a) = dimensoesDaSessao, taxaDaSessao != nil {
+                // `aplicado` (e o evento `encoderAtualizado`) já vale o novo alvo; o VideoToolbox
+                // o recebe logo abaixo, na fila do encoder, onde a sessão é usada.
+                fpsDaSessao = max(1, newValue)
+                taxaDaSessao = Self.parametrosDeTaxa(largura: l, altura: a, fps: newValue).taxaMediaBps
+            }
+            vooLock.unlock()
+            encodingQueue.async { [weak self] in self?.aplicarTaxaNaSessao() }
+        }
+    }
+    private var fpsPedido = 30
+    private var dimensoesDaSessao: (largura: Int, altura: Int)?
 
     /// fps e taxa média alvo que a sessão atual do encoder REALMENTE usa (lidos na criação da
     /// sessão, não os escolhidos agora no painel); `nil` antes do 1º quadro. Para o arquivo de métricas.
@@ -89,6 +108,31 @@ public final class H264FrameEncoder: VideoEncoderProtocol {
     public static func taxaMediaBps(largura: Int, altura: Int, fps: Int) -> Int {
         let bruta = Double(largura) * Double(altura) * Double(max(1, fps)) * bitsPorPixelPorQuadro
         return Int(min(max(bruta, Double(taxaMinimaBps)), Double(taxaMaximaBps)))
+    }
+
+    /// O que o controle de taxa precisa para uma resolução e um fps: média alvo, teto de picos
+    /// (bytes numa janela de 1 s, para `DataRateLimits`) e intervalo máximo entre quadros-chave
+    /// em quadros. Única fonte dos números, usada na criação da sessão e na atualização ao vivo.
+    public static func parametrosDeTaxa(largura: Int, altura: Int, fps: Int) -> (taxaMediaBps: Int, tetoEmBytes: Int, intervaloChaveQuadros: Int) {
+        let fps = max(1, fps)
+        let media = taxaMediaBps(largura: largura, altura: altura, fps: fps)
+        return (media, Int(Double(media) * multiplicadorDoTeto / 8), Int(intervaloMaxEntreChavesSeg) * fps)
+    }
+
+    /// Aplica à sessão já criada o fps e a taxa de `framesPerSecond`. Só na `encodingQueue`.
+    /// O nível do perfil (Baseline 4.0, escolhido na criação) não muda ao vivo.
+    private func aplicarTaxaNaSessao() {
+        guard let session, sessionWidth > 0 else { return }
+        let fps = max(1, framesPerSecond)
+        let p = Self.parametrosDeTaxa(largura: Int(sessionWidth), altura: Int(sessionHeight), fps: fps)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: p.intervaloChaveQuadros as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: p.taxaMediaBps as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: [p.tetoEmBytes, 1] as CFArray)
+        vooLock.lock()
+        fpsDaSessao = fps
+        taxaDaSessao = p.taxaMediaBps
+        vooLock.unlock()
     }
 
     /// Macroblocos por segundo (limite do nível H.264 4.0: 245 760).
@@ -261,9 +305,6 @@ public final class H264FrameEncoder: VideoEncoderProtocol {
         // ADR-004) — H.265/AV1 ficam de fora por isso.
         // Nível 4.0 cobre 1080p30; acima disso (ex.: 1080p60) deixa o VideoToolbox escolher.
         let fps = max(1, framesPerSecond)
-        vooLock.lock()
-        fpsDaSessao = fps
-        vooLock.unlock()
         let cabeNoNivel40 = Self.macroblocosPorSegundo(largura: Int(largura), altura: Int(altura), fps: fps) <= 245_760
         let nivel = cabeNoNivel40 ? kVTProfileLevel_H264_Baseline_4_0 : kVTProfileLevel_H264_Baseline_AutoLevel
         if VTSessionSetProperty(novaSessao, key: kVTCompressionPropertyKey_ProfileLevel, value: nivel) != noErr {
@@ -282,23 +323,18 @@ public final class H264FrameEncoder: VideoEncoderProtocol {
                               value: Self.intervaloMaxEntreChavesSeg as CFNumber)
         VTSessionSetProperty(novaSessao, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
                               value: Int(Self.intervaloMaxEntreChavesSeg) * fps as CFNumber)
-        VTSessionSetProperty(novaSessao, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
-
-        // Controle de taxa: média alvo e teto de picos (DataRateLimits = [bytes, segundos]).
-        let taxaMedia = Self.taxaMediaBps(largura: Int(largura), altura: Int(altura), fps: fps)
-        VTSessionSetProperty(novaSessao, key: kVTCompressionPropertyKey_AverageBitRate, value: taxaMedia as CFNumber)
-        vooLock.lock()
-        taxaDaSessao = taxaMedia
-        vooLock.unlock()
-        let tetoEmBytes = Int(Double(taxaMedia) * Self.multiplicadorDoTeto / 8)
-        VTSessionSetProperty(novaSessao, key: kVTCompressionPropertyKey_DataRateLimits,
-                              value: [tetoEmBytes, 1] as CFArray)
-
-        VTCompressionSessionPrepareToEncodeFrames(novaSessao)
 
         self.session = novaSessao
         sessionWidth = largura
         sessionHeight = altura
+        vooLock.lock()
+        dimensoesDaSessao = (Int(largura), Int(altura))
+        vooLock.unlock()
+        // Controle de taxa: média alvo e teto de picos (DataRateLimits = [bytes, segundos]),
+        // pelo mesmo caminho da mudança ao vivo; lê o fps pedido de agora.
+        aplicarTaxaNaSessao()
+
+        VTCompressionSessionPrepareToEncodeFrames(novaSessao)
         return novaSessao
     }
 

@@ -45,11 +45,19 @@ public protocol NetworkServerProtocol: AnyObject {
     func configurarSessaoDeMetricas(contexto: [String: Any], tempos: (() -> [String: [String: Any]])?, configuracao: (() -> ConfigDeCaptura)?)
     /// Só depuração: escreve uma linha de evento no arquivo de métricas (sem efeito se desligado).
     func registrarEventoDeSessao(_ tipo: String, _ dados: [String: Any])
+    /// Fecha o arquivo de métricas atual (com os tempos por aluno) e abre outro com o contexto
+    /// de `configurarSessaoDeMetricas`. Sem efeito com o servidor parado.
+    func reabrirSessaoDeMetricas()
+    /// Fim de uma transmissão com o servidor (a sala) ainda aberto: fecha o arquivo de métricas
+    /// da transmissão e solta o vídeo (quadro e conexões de vídeo), sem desconectar ninguém.
+    func encerrarTransmissao()
 }
 
 public extension NetworkServerProtocol {
     func configurarSessaoDeMetricas(contexto: [String: Any], tempos: (() -> [String: [String: Any]])?, configuracao: (() -> ConfigDeCaptura)?) {}
     func registrarEventoDeSessao(_ tipo: String, _ dados: [String: Any]) {}
+    func reabrirSessaoDeMetricas() {}
+    func encerrarTransmissao() {}
 }
 
 /// Servidor capaz de anunciar a si mesmo via Bonjour, na própria porta.

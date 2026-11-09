@@ -18,6 +18,7 @@ const TITULOS = { chat: 'Chat', arquivos: 'Arquivos' };
 const TEXTO_DO_ESTADO = {
   'ao-vivo': 'Ao vivo',
   pausada: 'Pausada',
+  aguardando: 'Aguardando',
   encerrada: 'Encerrada',
   conectando: 'Conectando…',
   reconectando: 'Reconectando…',
@@ -178,7 +179,7 @@ export class UIController {
         // conexão, o STREAM_RESUMED se perdeu. Quem diz como a aula está agora é a
         // mensagem de boas-vindas (CONNECTED), que chega logo depois.
         this.hidePaused();
-        if (this.transmissao !== 'encerrada') this.iniciarVideo();
+        if (this.transmissao !== 'encerrada' && this.transmissao !== 'aguardando') this.iniciarVideo();
         break;
 
       case ConnectionState.CONNECTING:
@@ -302,6 +303,18 @@ export class UIController {
     this.placeholder.hidden = false;
   }
 
+  /** Sala aberta, mas o anfitrião ainda não transmitiu: nada de vídeo, só o aviso de espera. */
+  showWaiting() {
+    this.transmissao = 'aguardando';
+    this.reconnectOverlay.hidden = true;
+    this.pausedOverlay.hidden = true;
+    this.streamWatchdog.stop();
+    this.videoStream.classList.remove('active');
+    this.teveQuadro = false;
+    this.mostrarAguardando();
+    this.atualizarChip();
+  }
+
   /** A transmissão terminou do lado do anfitrião: congelar não ajuda, é preciso avisar. */
   showStreamEnded() {
     this.transmissao = 'encerrada';
@@ -362,6 +375,7 @@ export class UIController {
     }
     if (this.transmissao === 'pausada') return 'pausada';
     if (this.transmissao === 'encerrada') return 'encerrada';
+    if (this.transmissao === 'aguardando') return 'aguardando';
     return 'ao-vivo';
   }
 

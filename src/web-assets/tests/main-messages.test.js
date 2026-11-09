@@ -136,6 +136,34 @@ test('STREAM_STARTED devolve o vídeo a quem já estava conectado', () => {
   assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Aguardando o anfitrião');
 });
 
+test('Sala de espera: CONNECTED idle mostra "Aguardando o anfitrião" e não pede vídeo', () => {
+  const { app, vigia } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
+
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Aguardando o anfitrião');
+  assert.notStrictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Transmissão encerrada');
+  assert.ok(!vigia.chamadas.includes('start'), 'nenhum pedido de vídeo em nenhum momento');
+  assert.strictEqual(vigia.chamadas.at(-1), 'stop', 'nenhum pedido de vídeo');
+  assert.strictEqual(app.estadoDaTransmissao, 'idle', 'as métricas (só com "live") não correm');
+});
+
+test('Sala de espera: STREAM_STARTED depois do idle liga o vídeo', () => {
+  const { app, vigia } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
+  app.handleServerMessage({ type: 'STREAM_STARTED' });
+
+  assert.strictEqual(vigia.chamadas.at(-1), 'start');
+  assert.strictEqual(app.estadoDaTransmissao, 'live');
+});
+
+test('Sala de espera: STREAM_ENDED depois do idle ainda mostra a tela de encerrada', () => {
+  const { app } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
+  app.handleServerMessage({ type: 'STREAM_ENDED', payload: { reason: '' } });
+
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Transmissão encerrada');
+});
+
 test('CONNECTED sem payload não derruba o cliente', () => {
   const { app } = novoApp();
   assert.doesNotThrow(() => app.handleServerMessage({ type: 'CONNECTED' }));
