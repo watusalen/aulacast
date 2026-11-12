@@ -162,13 +162,13 @@ Tudo fica no Mac do anfitrião; o app não envia nada para a internet nem para o
 Duas suítes, sem dependências externas:
 
 ```bash
-# Swift, modo core (padrão): só lógica pura, sem rede real nem codificador de hardware (298 testes)
+# Swift, modo core (padrão): só lógica pura, sem rede real nem codificador de hardware (381 testes)
 cd src
 swift run AulaCastTestRunner
 # Swift, tudo: inclui portas reais, WebSocket ponta a ponta e H.264 de hardware (demora e custa mais)
 swift run AulaCastTestRunner --tudo
 
-# Cliente web (237 testes)
+# Cliente web (240 testes)
 cd src/web-assets
 node --test "tests/*.test.js"
 ```

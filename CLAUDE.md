@@ -54,13 +54,14 @@ ausente).
 
 ## Testes (rodar só o necessário)
 ```bash
-cd src && swift run AulaCastTestRunner          # modo core: 298 testes, rápido
-cd src/web-assets && node --test "tests/*.test.js"   # cliente web: 237 testes (precisa Node recente, v22 ou mais)
+cd src && swift run AulaCastTestRunner          # modo core: 381 testes, rápido
+cd src/web-assets && node --test "tests/*.test.js"   # cliente web: 240 testes (precisa Node recente, v22 ou mais)
 ```
 O modo `--tudo` do Swift sobe portas reais e o codificador de hardware; só rodar se for preciso.
 
 ## Decisões e limites que valem lembrar
 - O vídeo é H.264 (fMP4) com reserva em MJPEG, e a página volta ao H.264 sozinha (ADR-004, ADR-009).
+- O servidor e o nome `aulacast.local` sobem ao abrir o app (sala de espera, ADR-010), não ao iniciar a transmissão.
 - Métricas e lista de presença ficam no Mac do anfitrião; nada sai para a internet (ADR-006).
 - Os menus do app foram enxugados: só o menu do app e "Janela" (`src/sources/aulacast-app/BarraDeMenus.swift`).
 - A tela do participante pode apagar por inatividade: a Wake Lock só existe em `https://`.
