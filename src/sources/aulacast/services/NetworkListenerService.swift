@@ -34,6 +34,9 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     public weak var presenceObserver: StudentPresenceObserverProtocol? {
         didSet { webSocketHandler.presenceObserver = presenceObserver }
     }
+    public weak var pollObserver: PollObserverProtocol? {
+        didSet { webSocketHandler.pollObserver = pollObserver }
+    }
     public weak var clientObserver: ClientObserverProtocol? {
         didSet { webSocketHandler.clientObserver = clientObserver }
     }
@@ -410,6 +413,14 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
 
     public func updatePinnedMessage(_ text: String?) {
         webSocketHandler.fixarMensagem(text)
+    }
+
+    public func publishPoll(_ snapshot: [String: Any]?) {
+        webSocketHandler.anunciarEnquete(snapshot)
+    }
+
+    public func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {
+        webSocketHandler.enviarEnquete(type: type, payload: payload, clientId: clientId)
     }
 
     private func handleConnection(_ connection: NWConnection) {

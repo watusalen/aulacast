@@ -2,7 +2,7 @@ import SwiftUI
 
 /// As áreas do painel lateral do professor.
 public enum AbaDoPainel: String, CaseIterable, Identifiable {
-    case apresentar, alunos, chat, arquivos
+    case apresentar, alunos, chat, arquivos, enquete
 
     public var id: String { rawValue }
 
@@ -12,6 +12,7 @@ public enum AbaDoPainel: String, CaseIterable, Identifiable {
         case .alunos: return "Participantes"
         case .chat: return "Chat da transmissão"
         case .arquivos: return "Arquivos"
+        case .enquete: return "Enquete"
         }
     }
 }
@@ -52,6 +53,8 @@ struct SidePanelView: View {
                     ChatPanelView(viewModel: viewModel)
                 case .arquivos:
                     SharedFilesPanelView(viewModel: viewModel)
+                case .enquete:
+                    EnquetePanelView(viewModel: viewModel)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

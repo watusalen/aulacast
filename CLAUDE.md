@@ -64,4 +64,5 @@ O modo `--tudo` do Swift sobe portas reais e o codificador de hardware; só roda
 - O servidor e o nome `aulacast.local` sobem ao abrir o app (sala de espera, ADR-010), não ao iniciar a transmissão.
 - Métricas e lista de presença ficam no Mac do anfitrião; nada sai para a internet (ADR-006).
 - Os menus do app foram enxugados: só o menu do app e "Janela" (`src/sources/aulacast-app/BarraDeMenus.swift`).
+- Enquete: um voto por pessoa (identidade do ledger), totais só a quem votou ou com a enquete encerrada, CSV em `Documents/AulaCast/Enquetes` (ADR-011).
 - A tela do participante pode apagar por inatividade: a Wake Lock só existe em `https://`.

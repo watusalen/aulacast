@@ -16,6 +16,9 @@ public enum PastasDoApp {
     /// Lista de presença em CSV ao encerrar a transmissão, RF-21.
     public static var chamadas: URL { raiz.appendingPathComponent("Listas de presença", isDirectory: true) }
 
+    /// Enquetes da transmissão em CSV, ADR-011.
+    public static var enquetes: URL { raiz.appendingPathComponent("Enquetes", isDirectory: true) }
+
     /// Abre a pasta de dados no Finder (cria se não existir). No sandbox o caminho do contêiner
     /// é escondido, então o anfitrião precisa deste atalho para achar métricas e listas de presença.
     @discardableResult

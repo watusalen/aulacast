@@ -388,6 +388,16 @@ public struct MainDashboardView: View {
                 contadorNeutro: true,
                 ajuda: "Arquivos da transmissão"
             ) { alternarPainel(.arquivos) }
+
+            // Sem glifo "poll" na fonte reduzida de ícones: reaproveita o do botão de rádio.
+            M3BotaoDeIcone(
+                icone: "radio_button_checked",
+                variante: .padrao,
+                selecionado: painelAberto && aba.wrappedValue == .enquete,
+                contador: viewModel.enquetes.atual?.aberta == true ? viewModel.enquetes.atual?.votantes : nil,
+                contadorNeutro: true,
+                ajuda: viewModel.enquetes.atual?.aberta == true ? "Enquete aberta" : "Enquete"
+            ) { alternarPainel(.enquete) }
         }
         // ⌥⌘I, o atalho de "Mostrar Inspetor" dos apps da Apple, abre e fecha o painel.
         .background(

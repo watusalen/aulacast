@@ -14,6 +14,8 @@ public protocol NetworkServerProtocol: AnyObject {
     var chatObserver: ChatObserverProtocol? { get set }
     var presenceObserver: StudentPresenceObserverProtocol? { get set }
     var handRaiseObserver: HandRaiseObserverProtocol? { get set }
+    /// Votos das enquetes (`POLL_VOTE`, ADR-011).
+    var pollObserver: PollObserverProtocol? { get set }
     var clientObserver: ClientObserverProtocol? { get set }
 
     /// Chamado quando o servidor cai depois de `start()` ter voltado sem erro (a porta já
@@ -51,6 +53,10 @@ public protocol NetworkServerProtocol: AnyObject {
     /// Fim de uma transmissão com o servidor (a sala) ainda aberto: fecha o arquivo de métricas
     /// da transmissão e solta o vídeo (quadro e conexões de vídeo), sem desconectar ninguém.
     func encerrarTransmissao()
+    /// Enquete (ADR-011): guarda o retrato que vai no `CONNECTED` de quem entra (`nil` = sem enquete).
+    func publishPoll(_ snapshot: [String: Any]?)
+    /// Enquete (ADR-011): manda `POLL_OPENED`/`POLL_RESULT`/`POLL_CLOSED` a uma conexão (`clientId`) ou, com `nil`, a todas.
+    func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?)
 }
 
 public extension NetworkServerProtocol {
@@ -58,6 +64,8 @@ public extension NetworkServerProtocol {
     func registrarEventoDeSessao(_ tipo: String, _ dados: [String: Any]) {}
     func reabrirSessaoDeMetricas() {}
     func encerrarTransmissao() {}
+    func publishPoll(_ snapshot: [String: Any]?) {}
+    func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {}
 }
 
 /// Servidor capaz de anunciar a si mesmo via Bonjour, na própria porta.

@@ -7,6 +7,7 @@ import { DebugPanel } from './debug-panel.js';
 import { MetricsReporter } from './metrics-reporter.js';
 import { FilesList } from './files-list.js';
 import { MaoLevantada } from './raise-hand.js';
+import { PollPanel } from './poll-panel.js';
 import { ManterTelaAcesa } from './manter-tela-acesa.js';
 import { VideoStreamPlayer, mediaSourceSuportado } from './video-stream-player.js';
 import { RetornoAoH264 } from './h264-return.js';
@@ -119,6 +120,11 @@ export class AulaCastApp {
 
     this.files = new FilesList({ onNovidade: (novos) => this.avisarArquivosNovos(novos) });
 
+    this.enquete = new PollPanel({
+      enviar: (mensagem) => this.socket.send(mensagem),
+      onNovidade: (tipo, enquete) => this.avisarEnquete(tipo, enquete)
+    });
+
     // A turma relatou a tela "apagando" durante a aula: o monitor ou o celular dormem
     // porque ninguém mexe neles. Quem mantém a tela acesa é este módulo.
     this.telaAcesa = telaAcesa || new ManterTelaAcesa();
@@ -228,6 +234,23 @@ export class AulaCastApp {
         }
         // A fixada que já estava lá não é novidade: não conta no botão do chat.
         this.chatManager.fixar(data.payload ? data.payload.pinned : null);
+        this.enquete.aplicarRetrato(data.payload ? data.payload.poll : null);
+        // Reconexão: o servidor não guarda nem devolve o voto de ninguém; o navegador reenvia o seu
+        // (depois do IDENTIFY, que sai no 'connected' antes deste CONNECTED chegar).
+        if (this.identidade) this.enquete.reenviarVotoGuardado();
+        break;
+
+      // Enquete (ADR-011): o anfitrião abriu, alguém votou (só chega a quem já votou) ou encerrou.
+      case 'POLL_OPENED':
+        this.enquete.aoAbrir(data.payload);
+        break;
+
+      case 'POLL_RESULT':
+        this.enquete.aoReceberResultado(data.payload);
+        break;
+
+      case 'POLL_CLOSED':
+        this.enquete.aoEncerrar(data.payload);
         break;
 
       // O professor compartilhou (ou tirou) um arquivo.
@@ -325,6 +348,16 @@ export class AulaCastApp {
   avisarArquivosNovos(novos) {
     this.ui.marcarNovidade('arquivos', novos.length);
     this.chatManager.mostrarArquivosNovos(novos);
+  }
+
+  /** Nova enquete: cartão no chat e contador no botão; encerrada: só o contador e uma linha no chat. */
+  avisarEnquete(tipo, enquete) {
+    this.ui.marcarNovidade('enquete');
+    if (tipo === 'aberta') {
+      this.chatManager.mostrarEnqueteNova(enquete.pergunta, () => this.ui.openSidebar('enquete'));
+    } else {
+      this.chatManager.mostrarEvento('Enquete encerrada');
+    }
   }
 
   /**

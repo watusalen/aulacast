@@ -12,7 +12,8 @@ const CHAVE_AREA = 'aulacast.areaDoPainel';
 const OCIOSIDADE_DOS_CONTROLES_MS = 2500;
 
 /** As áreas do painel: uma de cada vez, como no app do anfitrião. */
-const TITULOS = { chat: 'Chat', arquivos: 'Arquivos' };
+const TITULOS = { chat: 'Chat', arquivos: 'Arquivos', enquete: 'Enquete' };
+const AREAS = Object.keys(TITULOS);
 
 /** O que o chip da barra diz em cada estado. */
 const TEXTO_DO_ESTADO = {
@@ -96,15 +97,18 @@ export class UIController {
 
     this.botoes = {
       chat: document.getElementById('chatToggleBtn'),
-      arquivos: document.getElementById('filesToggleBtn')
+      arquivos: document.getElementById('filesToggleBtn'),
+      enquete: document.getElementById('pollToggleBtn')
     };
     this.contadores = {
       chat: document.getElementById('chatBadge'),
-      arquivos: document.getElementById('filesBadge')
+      arquivos: document.getElementById('filesBadge'),
+      enquete: document.getElementById('pollBadge')
     };
     this.areas = {
       chat: document.getElementById('chatArea'),
-      arquivos: document.getElementById('filesArea')
+      arquivos: document.getElementById('filesArea'),
+      enquete: document.getElementById('pollArea')
     };
 
     /** Estado da conexão (WebSocket) e da transmissão (o que o anfitrião está fazendo). */
@@ -129,10 +133,10 @@ export class UIController {
 
     // Painel: qual área, e se está aberto no computador. Na folha do celular ele sempre
     // começa fechado, para a imagem aparecer primeiro.
-    this.area = ler(CHAVE_AREA) === 'arquivos' ? 'arquivos' : 'chat';
+    this.area = AREAS.includes(ler(CHAVE_AREA)) ? ler(CHAVE_AREA) : 'chat';
     this.painelFechadoNoComputador = ler(CHAVE_PAINEL_FECHADO) === '1';
     this.gavetaAberta = false;
-    this.naoLidas = { chat: 0, arquivos: 0 };
+    this.naoLidas = { chat: 0, arquivos: 0, enquete: 0 };
     this.areaMostrada = null;
     /** Chamado quando uma área passa a ficar à vista (o chat rola até o fim). */
     this.aoMostrarArea = null;
@@ -427,7 +431,7 @@ export class UIController {
   }
 
   openSidebar(area = this.area) {
-    this.area = area === 'arquivos' ? 'arquivos' : 'chat';
+    this.area = AREAS.includes(area) ? area : 'chat';
     salvar(CHAVE_AREA, this.area);
     if (this.ehGaveta()) {
       this.gavetaAberta = true;

@@ -56,6 +56,7 @@ O servidor, o Bonjour e o nome `aulacast.local` sobem assim que o app abre: quem
 - **Lista de presença** em CSV ao encerrar (veja "Dados e privacidade")
 - **Chat** reservado entre cada participante e o anfitrião (opcional: visível a todos), com links
   clicáveis e uma **mensagem fixada**
+- **Enquete**: o anfitrião pergunta (escolha única ou múltipla, anônima ou nominal) e vê as barras ao vivo; cada participante vota uma vez; um CSV sai ao encerrar (ADR-011)
 - **Levantar a mão**: o anfitrião vê quem levantou primeiro e abaixa com um clique
 - **Compartilhar arquivos**: o anfitrião escolhe ou arrasta, e os participantes baixam pelo mesmo
   link da transmissão, sem internet

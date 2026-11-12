@@ -189,7 +189,30 @@ public final class MainViewModel: ObservableObject {
         /// Arquivo para "Mostrar no Finder"; `nil` quando falhou.
         public let arquivo: URL?
     }
-    @Published public var avisoDaChamada: AvisoDaChamada?
+    /// O aviso em tela. Ao sumir, o próximo da fila (`mostrarAviso`) aparece: a lista de presença e as
+    /// enquetes salvas no mesmo encerramento aparecem uma depois da outra, sem se sobrescrever.
+    @Published public var avisoDaChamada: AvisoDaChamada? {
+        didSet {
+            if avisoDaChamada == nil, !filaDeAvisos.isEmpty { avisoDaChamada = filaDeAvisos.removeFirst() }
+        }
+    }
+    private var filaDeAvisos: [AvisoDaChamada] = []
+
+    /// Mostra o aviso já, ou o põe na fila se há outro em tela.
+    func mostrarAviso(_ aviso: AvisoDaChamada) {
+        if avisoDaChamada == nil { avisoDaChamada = aviso } else { filaDeAvisos.append(aviso) }
+    }
+
+    /// Enquetes (ADR-011): estado e regras ficam no manager; o ViewModel o liga à rede e à tela.
+    public let enquetes: EnqueteManagerService
+    /// Recado do painel de enquete (a anterior foi encerrada para abrir outra).
+    @Published public var recadoDaEnquete: String?
+    /// Rascunho do formulário de enquete (sobrevive à troca de aba).
+    @Published public var rascunhoDaEnquete = RascunhoDaEnquete()
+    /// No máximo um `POLL_RESULT` por segundo para a turma toda.
+    public var espacadorDeResultados = EspacadorDeEnvio(intervalo: 1)
+    /// Pasta dos CSVs de enquete; os testes trocam por uma temporária.
+    public var pastaDasEnquetes: URL = PastasDoApp.enquetes
     /// Pasta das chamadas; os testes trocam por uma temporária.
     public var pastaDasChamadas: URL = PastasDoApp.chamadas
     private var chamadaJaSalva = false
@@ -225,9 +248,23 @@ public final class MainViewModel: ObservableObject {
         case .vazia: return
         case .salva(let arquivo, _):
             chamadaJaSalva = true
-            avisoDaChamada = AvisoDaChamada(texto: "Lista dos participantes salva", arquivo: arquivo)
+            mostrarAviso(AvisoDaChamada(texto: "Lista dos participantes salva", arquivo: arquivo))
         case .falhou:
-            avisoDaChamada = AvisoDaChamada(texto: "Não foi possível salvar a lista dos participantes. Verifique o espaço em disco.", arquivo: nil)
+            mostrarAviso(AvisoDaChamada(texto: "Não foi possível salvar a lista dos participantes. Verifique o espaço em disco.", arquivo: nil))
+        }
+    }
+
+    /// Grava o CSV das enquetes fora da thread principal e só então mostra o aviso (depois do da chamada).
+    func gravarEnquetes(_ lista: [Enquete], fim: Date) async {
+        guard !lista.isEmpty else { return }
+        let pasta = pastaDasEnquetes
+        let resultado = await Task.detached(priority: .utility) {
+            EnqueteWriter.salvar(enquetes: lista, fimDaSessao: fim, pasta: pasta)
+        }.value
+        switch resultado {
+        case .vazia: return
+        case .salvas(let arquivo, let n): mostrarAviso(AvisoDaChamada(texto: "Enquetes salvas (\(n))", arquivo: arquivo))
+        case .falhou: mostrarAviso(AvisoDaChamada(texto: "Não foi possível salvar as enquetes. Verifique o espaço em disco.", arquivo: nil))
         }
     }
 
@@ -258,7 +295,8 @@ public final class MainViewModel: ObservableObject {
         hostnameService: HostnameAdvertisingProtocol = MDNSHostnameService(),
         chatManager: ChatManagerService = ChatManagerService(),
         clientManager: ClientManagerService = ClientManagerService(),
-        ledger: AttendanceLedger = AttendanceLedger()
+        ledger: AttendanceLedger = AttendanceLedger(),
+        enquetes: EnqueteManagerService = EnqueteManagerService()
     ) {
         self.captureService = captureService
         self.encoderService = encoderService
@@ -272,6 +310,8 @@ public final class MainViewModel: ObservableObject {
         self.chatManager = chatManager
         self.clientManager = clientManager
         self.ledger = ledger
+        self.enquetes = enquetes
+        enquetes.resolverId = { [ledger] in ledger.idAtual($0) }
 
         // Encadeia objectWillChange dos sub-managers para que a UI reaja a mudancas internas
         chatManager.objectWillChange
@@ -280,6 +320,11 @@ public final class MainViewModel: ObservableObject {
             .store(in: &cancellables)
 
         clientManager.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        enquetes.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -298,6 +343,7 @@ public final class MainViewModel: ObservableObject {
         self.serverService.presenceObserver = self
         self.serverService.clientObserver = self
         self.serverService.handRaiseObserver = self
+        self.serverService.pollObserver = self
         self.serverService.isChatEnabled = self.isChatEnabled
         self.serverService.isStudentChatVisibleToClass = self.isStudentChatVisibleToClass
         self.mdnsService.onHostnameChange = { [weak self] nome in
@@ -501,6 +547,8 @@ public final class MainViewModel: ObservableObject {
 
             // Zera os tempos ANTES de fechar o arquivo da espera: o `fim` dele não pode repetir os
             // tempos por participante da transmissão anterior. Quem está conectado fica e conta daqui.
+            // Antes do reset: quem saiu e volta ganha id novo e poderia votar de novo (ADR-011).
+            prepararEnquetesParaNovaTransmissao()
             ledger.reset()
             prepararMetricasDaSessao()
             // Um arquivo de métricas por transmissão, com a captura de agora.
@@ -548,6 +596,7 @@ public final class MainViewModel: ObservableObject {
         reaberturaDaSala = nil
         if let recado = recadoDaSala, streamErrorMessage == recado { streamErrorMessage = nil }
         recadoDaSala = nil
+        publicarEnqueteNoServidor()
         advertiserService.startAdvertising()
         let ipAtual = serverService.localIPAddress
         mdnsService.start(ip: ipAtual)
@@ -590,6 +639,7 @@ public final class MainViewModel: ObservableObject {
     public func fecharSala(deProposito: Bool = true) {
         if deProposito { reaberturaDaSala?.cancel(); reaberturaDaSala = nil }
         guard isRoomOpen else { return }
+        if deProposito { salvarEnquetesAoFecharSala() }
         serverService.stop()
         advertiserService.stopAdvertising()
         mdnsService.stop()
@@ -618,6 +668,7 @@ public final class MainViewModel: ObservableObject {
         let fim = Date()
         let resumos = fotografiaDaChamada(em: fim)
         let teveTransmissao = isSessionOpen || isStreaming
+        let enquetesParaSalvar = teveTransmissao ? encerrarEnquetesDaTransmissao() : []
 
         // O que a tela mostra muda NA HORA do clique: nenhuma das esperas abaixo (parar a captura
         // do sistema, o servidor, o nome na rede) segura o painel em "ao vivo".
@@ -663,6 +714,7 @@ public final class MainViewModel: ObservableObject {
             etapa("estado")
 
             await self.gravarChamada(resumos, fim: fim)
+            await self.gravarEnquetes(enquetesParaSalvar, fim: fim)
         }
     }
 
@@ -902,7 +954,11 @@ extension MainViewModel: CaptureLifecycleObserverProtocol {
         streamState.reset()
         streamStartedAt = nil
         latestPreviewImage = nil
-        Task { await gravarChamada(resumos, fim: fim) }
+        let enquetesParaSalvar = encerrarEnquetesDaTransmissao()
+        Task {
+            await gravarChamada(resumos, fim: fim)
+            await gravarEnquetes(enquetesParaSalvar, fim: fim)
+        }
     }
 
     public func captureDidReportError(_ message: String) {
@@ -957,6 +1013,9 @@ extension MainViewModel: StudentPresenceObserverProtocol {
         Task { @MainActor in
             self.clientManager.identify(clientId: clientId, name: name)
             self.ledger.identified(clientId: clientId, name: name)
+            self.enquetes.consolidarVotos()
+            // Reconexão: o voto de volta vem do navegador (POLL_VOTE); o servidor só reenvia o resultado de enquete encerrada.
+            self.enviarEstadoDaEnquete(a: clientId)
         }
     }
 
@@ -988,5 +1047,11 @@ extension MainViewModel: ClientObserverProtocol {
             self.clientManager.removeClient(id: clientId)
             self.ledger.disconnected(clientId: clientId)
         }
+    }
+}
+// MARK: - PollObserverProtocol
+extension MainViewModel: PollObserverProtocol {
+    public nonisolated func didReceivePollVote(clientId: String, pollId: String, options: [String]) {
+        Task { @MainActor in self.receberVoto(clientId: clientId, pollId: pollId, options: options) }
     }
 }

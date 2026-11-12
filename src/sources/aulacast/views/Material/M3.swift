@@ -421,7 +421,8 @@ struct M3Botao: View {
 /// do próprio `Toggle`) e voltaria ao estado de antes.
 struct M3LinhaDeAlternancia: View {
     let titulo: String
-    let legenda: String
+    /// Sem legenda a linha mostra só o título (interruptores das enquetes).
+    var legenda: String? = nil
     @Binding var ligado: Bool
 
     var body: some View {
@@ -433,9 +434,11 @@ struct M3LinhaDeAlternancia: View {
                     Text(titulo)
                         .m3(.titleSmall)
                         .foregroundColor(M3.onSurface)
-                    Text(legenda)
-                        .m3(.bodySmall)
-                        .foregroundColor(M3.onSurfaceVariant)
+                    if let legenda {
+                        Text(legenda)
+                            .m3(.bodySmall)
+                            .foregroundColor(M3.onSurfaceVariant)
+                    }
                 }
                 Spacer()
                 Toggle("", isOn: $ligado)

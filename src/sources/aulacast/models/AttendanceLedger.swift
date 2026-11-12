@@ -185,6 +185,8 @@ public final class AttendanceLedger {
     private var pessoas: [ObjectIdentifier: Pessoa] = [:]
     /// Id estável -> pessoa. Ids de pessoas fundidas continuam apontando para quem ficou.
     private var porId: [String: Pessoa] = [:]
+    /// Pessoa fundida -> pessoa que ficou, para quem guardou o id antigo (as enquetes) o reatar.
+    private var fusoes: [String: String] = [:]
 
     public init(clock: @escaping () -> Date = Date.init) {
         agoraDoSistema = clock
@@ -209,6 +211,7 @@ public final class AttendanceLedger {
         porIP = porIP.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porNome = porNome.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porId = porId.filter { pessoas[ObjectIdentifier($0.value)] != nil }
+        fusoes = [:]
         for pessoa in pessoas.values {
             pessoa.registros.removeAll { !$0.ativa }
             pessoa.naAula = 0; pessoa.aVista = 0; pessoa.saidas = 0
@@ -319,6 +322,14 @@ public final class AttendanceLedger {
         return conexoes[clientId]?.pessoa.id
     }
 
+    /// O id que vale hoje para `id`: segue as fusões (A virou B, B virou C). Sem fusão, devolve o próprio `id`.
+    public func idAtual(_ id: String) -> String {
+        lock.lock(); defer { lock.unlock() }
+        var atual = id
+        while let proximo = fusoes[atual], proximo != atual { atual = proximo }
+        return atual
+    }
+
     /// Busca em TODOS os nomes que alguém usou na aula, sem diferenciar caixa, acento nem espaços.
     /// Homônimo: quem chegou antes continua dono do nome. O(1).
     public func pessoaId(nome: String) -> String? {
@@ -423,6 +434,7 @@ public final class AttendanceLedger {
         for n in origem.nomes { destino.registrarNome(n.nome, chave: n.chave, em: n.primeiraVez, viaIP: n.viaIP, ultima: n.ultimaVez) }
         if let saida = origem.ultimaSaida { destino.ultimaSaida = max(destino.ultimaSaida ?? saida, saida) }
         for (id, p) in porId where p === origem { porId[id] = destino }
+        fusoes[origem.id] = destino.id
         pessoas[ObjectIdentifier(origem)] = nil
         return destino
     }

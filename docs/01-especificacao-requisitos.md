@@ -75,5 +75,10 @@ O professor clica na linha de um aluno na aba Alunos e vê um painel com: tempo 
 
 ---
 
+### RF-22: Enquete (Proposto)
+O anfitrião abre, na aba **Enquete**, uma pergunta (até 140 caracteres) com 2 a 6 opções (até 60), de escolha única ou múltipla, anônima ou nominal (padrão nominal: ele vê quem votou). Uma enquete aberta por vez; abrir outra encerra a anterior. Cada **pessoa** vota uma vez (ADR-005), pode trocar o voto até o encerramento, e só quem se identificou vota. O participante só vê os totais depois de votar (ao vivo) ou com a enquete encerrada; nunca vê o voto de outra pessoa. Vale na sala de espera e ao vivo; pausar não a afeta; parar a transmissão, a queda da captura e o início de uma transmissão a encerram (uma enquete aberta na sala de espera fecha quando a transmissão começa, com aviso no painel). Ao fim da transmissão, se houve enquete, grava `~/Documents/AulaCast/Enquetes/enquetes-AAAA-MM-DD-HHmm.csv` (`Enquete;Tipo;Votos anônimos;Opção;Votos;Percentual;Quem votou`) e avisa "Enquetes salvas (N)". Protocolo e regras: ADR-011.
+
+---
+
 ### RF-21: Chamada em CSV ao encerrar (Proposto)
 Ao encerrar a transmissão (Parar, queda da captura ou falha do servidor), se ao menos uma pessoa se identificou, o app grava `~/Documents/AulaCast/Listas de presença/lista-de-presenca-AAAA-MM-DD-HHmm.csv` (hora local, nunca sobrescreve: sufixo `-2`, `-3`). Formato: separador `;`, UTF-8 com BOM, CRLF, decimais com vírgula; colunas `Nome;Presença;Entrou;Saiu;Minutos na aula;Minutos com a aula à vista;Percentual à vista`. Uma linha por **pessoa** (a identidade do ADR-005 junta reconexões e nomes ligados pelo IP; Nome = o mais recente), em ordem alfabética; quem se identificou é "Presente"; quem nunca se identificou não entra. Nomes digitados por alunos são escapados (aspas RFC 4180) e fórmulas neutralizadas (`=`, `+`, `-`, `@`, tab, CR no início ganham apóstrofo). Sem diálogo: um aviso (snackbar) "Chamada salva (N alunos)" com "Mostrar no Finder", que some em ~8 s; falha de disco mostra "Não foi possível salvar a chamada" e não derruba o app.

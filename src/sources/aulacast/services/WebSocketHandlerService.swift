@@ -8,6 +8,7 @@ public final class WebSocketHandlerService {
     public weak var clientObserver: ClientObserverProtocol?
     public weak var presenceObserver: StudentPresenceObserverProtocol?
     public weak var handRaiseObserver: HandRaiseObserverProtocol?
+    public weak var pollObserver: PollObserverProtocol?
     public var isChatEnabled: Bool {
         get { lock.lock(); defer { lock.unlock() }; return chatLiberado }
         set { lock.lock(); chatLiberado = newValue; lock.unlock() }
@@ -50,6 +51,15 @@ public final class WebSocketHandlerService {
     /// Mensagem fixada no topo do chat da turma, repetida no CONNECTED pelo mesmo motivo
     /// dos arquivos: quem entra no meio da aula precisa ver o link que o professor fixou.
     private var mensagemFixada: String?
+    /// Retrato da enquete atual (sem voto de ninguém), repetido no CONNECTED; `nil` sem enquete.
+    private var enquete: [String: Any]?
+    /// Quando cada IP votou, para o limite de `POLL_VOTE` (por IP: reconectar não zera a conta).
+    private var votosRecentes: [String: [Date]] = [:]
+    /// No máximo 10 votos a cada 10 s por IP; o resto é ignorado.
+    static let limiteDeVotos = (quantidade: 10, janela: TimeInterval(10))
+    /// Teto do que um `POLL_VOTE` pode trazer (a enquete tem no máximo 6 opções).
+    static let maxOpcoesNoVoto = 6
+    static let maxTamanhoDeId = 64
     private let lock = NSLock()
     /// Medições que cada aluno faz do próprio vídeo (`METRICS`), mostradas à turma no `METRICS_TABLE`.
     public let metricas: StudentMetricsBook
@@ -308,6 +318,46 @@ public final class WebSocketHandlerService {
         }
     }
 
+    /// Guarda o retrato da enquete para o CONNECTED (`nil` limpa).
+    public func anunciarEnquete(_ snapshot: [String: Any]?) {
+        lock.lock()
+        enquete = snapshot
+        lock.unlock()
+    }
+
+    /// Manda uma mensagem de enquete a todas as conexões ou só às do `clientId`. Quem ainda não se
+    /// identificou também recebe a abertura (só vê a pergunta; não consegue votar).
+    public func enviarEnquete(type: String, payload: [String: Any], clientId: String?) {
+        lock.lock()
+        let conexoes = activeConnections.filter { clientId == nil || alunoDaConexao[$0.key] == clientId }.map(\.value)
+        lock.unlock()
+        guard !conexoes.isEmpty, let json = Self.serializar(["type": type, "payload": payload]) else { return }
+        conexoes.forEach { sendTextFrame(connection: $0, text: json) }
+    }
+
+    /// Conta o voto na janela do IP da conexão (sem IP conhecido, do próprio `clientId`) e diz se ainda cabe.
+    public func permitirVoto(clientId: String, agora: Date = Date()) -> Bool {
+        lock.lock()
+        let ip = infoDaConexao[clientId]?.ip ?? clientId
+        lock.unlock()
+        return permitirVoto(ip: ip, agora: agora)
+    }
+
+    /// O(10) por chamada; chaves sem voto na janela são podadas, então o mapa não cresce sem fim.
+    public func permitirVoto(ip: String, agora: Date) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let limite = Self.limiteDeVotos
+        if votosRecentes.count > 256 {
+            votosRecentes = votosRecentes.filter { $0.value.contains { agora.timeIntervalSince($0) < limite.janela } }
+        }
+        var recentes = (votosRecentes[ip] ?? []).filter { agora.timeIntervalSince($0) < limite.janela }
+        guard recentes.count < limite.quantidade else { votosRecentes[ip] = recentes; return false }
+        recentes.append(agora)
+        votosRecentes[ip] = recentes
+        return true
+    }
+
     /// O professor abaixou a mão do aluno: avisa só a conexão dele, para o ícone da mão
     /// sumir da tela do aluno. Se ele já saiu, não há a quem avisar.
     public func abaixarMao(clientId: String) {
@@ -340,12 +390,15 @@ public final class WebSocketHandlerService {
         if consoleDeMetricas { boasVindas["debugConsole"] = "true" }
         // Sem fixada, o campo não vai: o cliente trata ausência como "nada fixado".
         if let mensagemFixada { boasVindas["pinned"] = mensagemFixada }
+        if let enquete { boasVindas["poll"] = enquete }
         return boasVindas
     }
 
     public func reset() {
         lock.lock()
         estadoDaTransmissao = ["stream": "idle"]
+        enquete = nil
+        votosRecentes.removeAll()
         infoDaConexao.removeAll()
         entradaPendente.removeAll()
         lock.unlock()
@@ -660,6 +713,17 @@ public final class WebSocketHandlerService {
                     sendChatMessage(chatMsg, to: connection)
                 }
             }
+
+        case "POLL_VOTE":
+            // Só de quem tem nome validado e dentro do limite. Formato conferido aqui; JSON torto,
+            // tipos errados ou listas grandes são ignorados sem derrubar ninguém. As regras da enquete
+            // (aberta, id, opções da enquete, quantidade) são do EnqueteManagerService.
+            guard nomeValidado(clientId) != nil, permitirVoto(clientId: clientId),
+                  let id = payloadDict?["id"] as? String, !id.isEmpty, id.count <= Self.maxTamanhoDeId,
+                  let opcoes = payloadDict?["options"] as? [String],
+                  !opcoes.isEmpty, opcoes.count <= Self.maxOpcoesNoVoto,
+                  opcoes.allSatisfy({ !$0.isEmpty && $0.count <= Self.maxTamanhoDeId }) else { return }
+            pollObserver?.didReceivePollVote(clientId: clientId, pollId: id, options: opcoes)
 
         case "IDENTIFY":
             let nome = (payloadDict?["name"] as? String)?

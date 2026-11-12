@@ -90,6 +90,7 @@ final class FakeServer: NetworkServerProtocol {
     weak var clientObserver: ClientObserverProtocol?
     weak var presenceObserver: StudentPresenceObserverProtocol?
     weak var handRaiseObserver: HandRaiseObserverProtocol?
+    weak var pollObserver: PollObserverProtocol?
     var onFailure: ((String) -> Void)?
     var onVideoViewerNeedsKeyFrame: (() -> Void)?
 
@@ -142,6 +143,14 @@ final class FakeServer: NetworkServerProtocol {
     /// Alunos cuja mão o professor abaixou, na ordem, para conferir o HAND_LOWERED.
     private(set) var maosAbaixadas: [String] = []
     func lowerHand(clientId: String) { maosAbaixadas.append(clientId) }
+
+    /// Enquete (ADR-011): o último retrato publicado e cada mensagem `POLL_*` enviada, na ordem.
+    private(set) var retratoDaEnquete: [String: Any]?
+    var mensagensDeEnquete: [(type: String, payload: [String: Any], clientId: String?)] = []
+    func publishPoll(_ snapshot: [String: Any]?) { retratoDaEnquete = snapshot }
+    func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {
+        mensagensDeEnquete.append((type, payload, clientId))
+    }
 
     /// Cada fixação (texto) e desafixação (`nil`) pedida ao servidor, na ordem.
     private(set) var fixacoes: [String?] = []

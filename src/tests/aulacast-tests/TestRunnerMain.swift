@@ -3633,6 +3633,7 @@ struct AulaCastTestRunner {
         await testesConexoesPorPessoa(assertTest)
         await testesSalaDeEspera(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
         await testesOcultacaoDoApp(assertTest)
+        await testesEnquete(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
         await testesListaPorPessoa(assertTest)
         await testesPermissaoDeTela(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
 

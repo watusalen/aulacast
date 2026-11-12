@@ -175,6 +175,18 @@ Foi retirado e voltou a pedido da turma, como um ícone pequeno ao lado do campo
 
 ---
 
+### UC-12: Fazer uma enquete (Proposto)
+- **Ator Principal:** Anfitrião (os participantes votam pelo navegador)
+- **Pré-condição:** sala aberta (RF-22).
+- **Fluxo Principal:**
+  1. O anfitrião abre a aba Enquete, escreve a pergunta, 2 a 6 opções, escolhe "Múltipla escolha" e "Votos anônimos" e clica em "Abrir enquete".
+  2. Cada participante recebe o aviso "Nova enquete" no chat, abre a aba Enquete, marca e envia o voto; depois vê as barras ao vivo e pode mudar o voto.
+  3. O anfitrião acompanha barras, "X de N participantes votaram" e, se nominal, quem votou em quê; clica em "Encerrar enquete".
+  4. Todos veem o resultado final. Ao parar a transmissão, o CSV é salvo e um aviso mostra "Enquetes salvas (N)".
+- **Fluxo Alternativo:** com uma enquete aberta, "Nova enquete" abre o formulário ("Abrir esta encerra a atual"); começar a transmissão com uma enquete aberta na sala de espera a encerra ("A enquete foi encerrada porque a transmissão começou"); pergunta vazia, menos de 2 opções ou opções repetidas mostram o motivo no formulário e nada é aberto.
+
+---
+
 ### UC-11: Salvar a chamada ao encerrar (Proposto)
 - **Ator Principal:** Professor
 - **Pré-condição:** transmissão no ar e ao menos um aluno identificado (RF-21).

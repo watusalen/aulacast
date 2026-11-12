@@ -266,6 +266,27 @@ Cenário: Painel do aluno
 
 ---
 
+### US-16: Enquete (Proposto)
+Como anfitrião, quero perguntar algo à turma e ver as respostas na hora, para decidir o rumo da aula. Liga a RF-22, UC-12 e ADR-011.
+```gherkin
+Cenário: Votar e acompanhar
+  Dado que a transmissão está no ar e Ana e Bia estão identificadas
+  Quando o anfitrião abre a enquete "Qual linguagem?" com as opções Swift e JS
+  E Ana vota em Swift
+  Então Ana vê as barras com 1 voto, Bia só vê as opções e o anfitrião vê "1 de 2 participantes votaram"
+
+Cenário: Um voto por pessoa
+  Dado que Ana votou em Swift no notebook
+  Quando ela abre a página no celular e vota em JS
+  Então a enquete conta 1 voto, o de JS
+
+Cenário: Encerrar
+  Quando o anfitrião para a transmissão com a enquete aberta
+  Então ela é encerrada, todos veem o resultado e o arquivo enquetes-AAAA-MM-DD-HHmm.csv é salvo com o aviso "Enquetes salvas (1)"
+```
+
+---
+
 ### US-15: Chamada em CSV (Proposto)
 Como professor, quero uma planilha de presença ao encerrar a aula, para lançar a chamada sem digitar. Liga a RF-21 e UC-11.
 ```gherkin

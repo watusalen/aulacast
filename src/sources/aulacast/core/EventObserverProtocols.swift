@@ -54,3 +54,8 @@ public extension CaptureLifecycleObserverProtocol {
     func captureSourceDidDisappear(sourceName: String) {}
     func captureSourceIsAvailableAgain() {}
 }
+/// Interface segregada para os votos das enquetes (ISP, ADR-011). O servidor já conferiu o formato,
+/// a identificação e a frequência; as regras (enquete aberta, opções válidas) são do `EnqueteManagerService`.
+public protocol PollObserverProtocol: AnyObject {
+    func didReceivePollVote(clientId: String, pollId: String, options: [String])
+}

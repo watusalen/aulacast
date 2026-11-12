@@ -123,6 +123,28 @@ export class ChatManager {
     this.rolarParaOFim();
   }
 
+  /**
+   * Cartão "Nova enquete: <pergunta>" no fluxo do chat, com o botão que abre o painel Enquete.
+   * A pergunta vem do anfitrião e entra só como texto.
+   */
+  mostrarEnqueteNova(pergunta, aoVer) {
+    const cartao = document.createElement('div');
+    cartao.className = 'chat-enquete';
+    cartao.setAttribute('role', 'status');
+    const texto = document.createElement('p');
+    texto.className = 'chat-enquete-texto';
+    texto.textContent = `Nova enquete: ${pergunta}`;
+    const botao = document.createElement('button');
+    botao.className = 'botao botao-tonal';
+    botao.setAttribute('type', 'button');
+    botao.textContent = 'Ver enquete';
+    botao.addEventListener('click', () => aoVer && aoVer());
+    cartao.appendChild(texto);
+    cartao.appendChild(botao);
+    this.chatMessages.appendChild(cartao);
+    this.rolarParaOFim();
+  }
+
   /** O professor abaixou a mão do aluno: uma linha curta, no mesmo tom das de sistema. */
   mostrarMaoAbaixada() {
     this.mostrarEvento('O anfitrião abaixou sua mão', 'mao');

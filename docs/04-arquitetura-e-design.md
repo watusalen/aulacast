@@ -254,6 +254,18 @@ Validação: chaves conhecidas, `rota` em {`H.264`,`MJPEG`}, números finitos li
 **`DEBUG_INFO` (trava `debugConsole`)**: logo depois do `CONNECTED`, uma vez por conexão, `{ versao, porta, ip, h264, h264TaxaMinBps, h264TaxaMaxBps, quadroChaveMaxSeg, maxMp4PorIp, maxMp4Total, filaMaxBytes, filaMaxMs, pedidoQuadroChaveMs }`. Fps/resolução da captura, taxa-alvo exata e nome mDNS não vão (vivem no `MainViewModel`; acoplar o servidor a eles não compensa).
 **Painel de depuração do aluno** (`debug-panel.js`): botão "Debug" e gaveta (folha inferior em tela estreita), criados só com `debugConsole: "true"`; abre expandido uma vez ao entrar. Traz a explicação de ponta a ponta e um log ao vivo (anel de 500 linhas, ms) de WebSocket, PING/PONG com RTT, tipos de mensagem do servidor (nunca o texto do chat), rota/codec/init segment, fragmentos, MSE, buffer, atraso, `playbackRate`, seeks e visibilidade, com "Copiar log" (fallback para http) e "Baixar .txt". Os módulos chamam `globalThis.AulaCastDebug?.log(...)`, que só existe com o painel.
 
+#### 3.14. Enquete (`POLL_*`, ADR-011)
+Só acréscimos; nenhuma mensagem, campo ou rota existente mudou.
+```json
+{ "type": "POLL_OPENED", "payload": { "id": "uuid", "question": "Qual linguagem?", "options": [ { "id": "o0", "text": "Swift" }, { "id": "o1", "text": "JS" } ], "multiple": false, "anonymous": false } }
+{ "type": "POLL_VOTE",   "payload": { "id": "uuid", "options": ["o0"] } }
+{ "type": "POLL_RESULT", "payload": { "id": "uuid", "totals": { "o0": 3, "o1": 1 }, "voters": 4 } }
+{ "type": "POLL_CLOSED", "payload": { "id": "uuid", "totals": { "o0": 3, "o1": 1 }, "voters": 4 } }
+```
+`POLL_RESULT` só vai a quem já votou (o próprio votante na hora; a turma no máximo 1 por segundo, com os últimos totais); `POLL_CLOSED`, a todos. `CONNECTED.poll` traz o retrato (`state: "open"|"closed"`, totais só se `closed`). **O servidor nunca envia o voto de ninguém (não há `mine`)**: o navegador guarda o seu e o reenvia como `POLL_VOTE` ao reconectar. `POLL_VOTE` substitui o voto. Servidor: exige nome validado, 10 votos/10 s por IP, ignora JSON torto, ids de até 64 caracteres e no máximo 6 opções; as regras (aberta, `id`, opções da enquete, única = 1, múltipla = 1..N) são do `EnqueteManagerService`. Nenhum voto de outra pessoa vai ao fio.
+
+**CSV** (`EnqueteCSV`, `~/Documents/AulaCast/Enquetes/enquetes-AAAA-MM-DD-HHmm.csv`): `;`, UTF-8 com BOM, CRLF. Cabeçalho `Enquete;Tipo;Votos anônimos;Opção;Votos;Percentual;Quem votou`; uma linha por opção; Tipo "Escolha única" ou "Múltipla escolha"; Votos anônimos "Sim"/"Não"; Percentual inteiro sobre quem votou (`40%`); "Quem votou" com os nomes separados por ` / ` (vazio nas anônimas).
+
 ---
 
 ### 4. Diagrama de Sequência: Fluxo de Transmissão & Interação

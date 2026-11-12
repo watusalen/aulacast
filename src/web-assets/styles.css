@@ -1499,6 +1499,156 @@ input {
   color: var(--on-surface-variant);
 }
 
+/* Enquete (ADR-011): desenhada por js/poll-panel.js. Cartões no mesmo tom dos de arquivo
+   (surface-container); as cores vêm dos tokens, então valem nos dois temas. */
+.area-enquete {
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+  gap: 12px;
+}
+
+.botao-texto {
+  background: transparent;
+  color: var(--primary);
+  align-self: flex-start;
+}
+
+.poll-cartao,
+.poll-confirmacao {
+  padding: 12px;
+  border-radius: var(--canto-g);
+  background: var(--surface-container);
+  color: var(--on-surface);
+}
+
+.poll-confirmacao {
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
+.poll-pergunta {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.poll-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.poll-tag {
+  padding: 0 8px;
+  border-radius: 10px;
+  background: var(--surface-container-high);
+  font-size: 11px;
+  line-height: 20px;
+}
+
+.poll-tag-anonima {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.poll-meta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.poll-opcoes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.poll-opcao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--canto-m);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.poll-opcao.selecionada {
+  border-color: var(--primary);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.poll-opcao input {
+  accent-color: var(--primary);
+  flex: none;
+}
+
+.poll-opcao-texto {
+  overflow-wrap: anywhere;
+}
+
+.poll-barras {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.poll-barra-topo {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.poll-barra-texto {
+  overflow-wrap: anywhere;
+}
+
+.poll-barra-valor {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.poll-barra-trilho {
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 5px;
+  background: var(--surface-container-high);
+  overflow: hidden;
+}
+
+.poll-barra-trilho i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--primary);
+  transition: width .35s var(--efeito);
+}
+
+.poll-barra.meu .poll-barra-trilho i {
+  background: var(--tertiary);
+}
+
+/* Aviso "Nova enquete" dentro da conversa. */
+.chat-enquete {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--canto-m);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.chat-enquete-texto {
+  overflow-wrap: anywhere;
+}
+
 /* Estado vazio: situação e o que vai acontecer. */
 .vazio {
   flex: 1;
