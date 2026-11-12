@@ -40,7 +40,9 @@ O servidor, o Bonjour e o nome `aulacast.local` sobem assim que o app abre: quem
 **Transmissão**
 - Monitor inteiro ou uma janela, **trocável durante a transmissão**, sem derrubar ninguém
 - **Ocultar apps**: com o monitor como fonte, o botão direito num app o tira da transmissão (mesmo em
-  tela cheia). A escolha é lembrada; o selo de olho cortado no cartão mostra o que está oculto
+  tela cheia). A escolha é lembrada; o selo de olho cortado no cartão mostra o que está oculto.
+  O **próprio AulaCast** também fica oculto por padrão, e uma chave no painel de fontes ("Mostrar o
+  AulaCast na transmissão") o libera, como um app normal (o painel mostra as conversas)
 - Qualidade ajustável ao vivo: 720p ou 1080p, 15, 30 ou 45 fps (padrão: 720p e 15 fps)
 - Pausar sem encerrar; se a janela transmitida some, a transmissão pausa sozinha
 - Encerrar mostra a transmissão parada na hora; a limpeza acontece em seguida

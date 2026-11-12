@@ -80,6 +80,16 @@ public struct SourcePickerView<CaptureService: ScreenCaptureProtocol>: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Por padrão o AulaCast fica fora da transmissão; aqui o usuário o libera.
+            M3LinhaDeAlternancia(
+                titulo: "Mostrar o AulaCast na transmissão",
+                legenda: "Os participantes verão o painel, a lista e as conversas",
+                ligado: Binding(get: { recorder.mostrarOAulaCast }, set: { recorder.mostrarOAulaCast = $0 })
+            )
+            .padding(.vertical, 8)
+            .background(M3.surface)
+        }
         .task {
             await manterListaAtualizada()
         }

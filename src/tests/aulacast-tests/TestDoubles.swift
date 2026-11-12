@@ -28,6 +28,7 @@ final class FakeCaptureService: ScreenCaptureProtocol {
     @Published var resolution: VideoResolution = .p1080
     @Published var frameRate: Int = 30
     @Published var hiddenBundleIDs: Set<String> = []
+    @Published var mostrarOAulaCast: Bool = false
 
     weak var frameReceiver: FrameReceiverProtocol?
     weak var lifecycleObserver: CaptureLifecycleObserverProtocol?
