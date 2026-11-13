@@ -55,7 +55,10 @@ public struct MainDashboardView: View {
 
             barraDeControles
         }
-        .frame(minWidth: painelAberto ? 1040 : 760, minHeight: 620)
+        // A barra de baixo precisa de ~870 pt: os controles do centro (~370), os quatro botões de
+        // painel da direita (~216 cada lado do centro precisa dessa folga) e o endereço à esquerda.
+        // Com menos, o último botão (Enquete) era cortado.
+        .frame(minWidth: painelAberto ? 1180 : 900, minHeight: 620)
         .background(M3.surfaceContainerLow)
         .ignoresSafeArea(.container, edges: .top)
         .overlay { StudentDetailOverlay(viewModel: viewModel) }

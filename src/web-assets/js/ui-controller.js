@@ -128,7 +128,7 @@ export class UIController {
       onEstado: (estado) => this.aoMudarEstadoDoVideo(estado)
     });
     // O `load` de um multipart dispara quando chega o primeiro quadro (Chrome e Safari):
-    // é a hora de trocar o "Aguardando o anfitrião" pela imagem.
+    // é a hora de trocar o "A transmissão vai começar em breve" pela imagem.
     this.videoStream.addEventListener('load', () => this.aoChegarQuadro());
 
     // Painel: qual área, e se está aberto no computador. Na folha do celular ele sempre
@@ -277,8 +277,8 @@ export class UIController {
   }
 
   mostrarAguardando() {
-    this.definirPalcoVazio(ICONE_AGUARDANDO, 'Aguardando o anfitrião',
-      'Assim que ele começar a transmitir, a tela aparece aqui', true);
+    this.definirPalcoVazio(ICONE_AGUARDANDO, 'A transmissão vai começar em breve',
+      'A tela aparece aqui assim que o anfitrião iniciar', true);
   }
 
   /** Nem H.264 nem MJPEG abriram neste navegador. */

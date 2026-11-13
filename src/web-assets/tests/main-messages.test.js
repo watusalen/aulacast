@@ -135,14 +135,14 @@ test('STREAM_STARTED devolve o vídeo a quem já estava conectado', () => {
   app.handleServerMessage({ type: 'STREAM_STARTED' });
 
   assert.strictEqual(vigia.chamadas.at(-1), 'start', 'o vídeo volta a ser pedido');
-  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Aguardando o anfitrião');
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'A transmissão vai começar em breve');
 });
 
-test('Sala de espera: CONNECTED idle mostra "Aguardando o anfitrião" e não pede vídeo', () => {
+test('Sala de espera: CONNECTED idle mostra "A transmissão vai começar em breve" e não pede vídeo', () => {
   const { app, vigia } = novoApp();
   app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
 
-  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Aguardando o anfitrião');
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'A transmissão vai começar em breve');
   assert.notStrictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Transmissão encerrada');
   assert.ok(!vigia.chamadas.includes('start'), 'nenhum pedido de vídeo em nenhum momento');
   assert.strictEqual(vigia.chamadas.at(-1), 'stop', 'nenhum pedido de vídeo');
