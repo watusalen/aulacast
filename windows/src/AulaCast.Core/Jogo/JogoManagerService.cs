@@ -483,10 +483,11 @@ public sealed class JogoManagerService : Observavel
     }
 
     /// Quem mais ganhou, do maior para o menor; empate na pontuação, mesma posição (1, 1, 3).
+    /// Desempate pelo nome em NFC, como a comparação de `String` do Swift (equivalência canônica).
     public List<LinhaDoRanking> Ranking()
     {
         var ordenado = carteiras.Where(kv => kv.Value.Jogou)
-            .OrderByDescending(kv => kv.Value.Ganhos).ThenBy(kv => kv.Value.Nome, StringComparer.Ordinal).ToList();
+            .OrderByDescending(kv => kv.Value.Ganhos).ThenBy(kv => kv.Value.Nome.Normalize(System.Text.NormalizationForm.FormC), StringComparer.Ordinal).ToList();
         return ordenado.Select(e => new LinhaDoRanking(ordenado.Count(o => o.Value.Ganhos > e.Value.Ganhos) + 1, e.Key, e.Value.Nome, e.Value.Ganhos)).ToList();
     }
 

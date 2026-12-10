@@ -97,7 +97,7 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
    do participante vem sem `::ffff:` nem zona, e no Windows os sockets são exclusivos (`ExclusiveAddressUse`), porque lá
    o `SO_REUSEADDR` deixa abrir a porta por cima de outro app. "Acesso negado" (a 80 tomada pelo HTTP.sys) conta como
    porta ocupada.
-8. Endereço para a turma no Windows: as interfaces vêm do `NetworkInterface`, o Wi-Fi é o tipo `Wireless80211` (o papel
+8. Endereço para os participantes no Windows: as interfaces vêm do `NetworkInterface`, o Wi-Fi é o tipo `Wireless80211` (o papel
    do CoreWLAN) e o cabo (`Ethernet`) vem antes de outros adaptadores; adaptadores virtuais (Hyper-V, VirtualBox, VMware)
    ficam de fora como os túneis do Mac.
 9. `MainViewModel` no núcleo, com contratos (`ICapturaDeTela`, `ICodificadorH264`, `INomeNaRede`...). `StartStream`/`StopStream`
