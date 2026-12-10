@@ -353,7 +353,8 @@ Regras do servidor (`WebSocketHandlerService.processClientJSON` e `MainViewModel
   atual, sem executar nada.
 - Fora isso, a jogada passa pelo `JogoManagerService`, e o servidor **sempre** devolve um
   `GAME_STATE` a quem a mandou, mesmo quando a jogada é recusada em silêncio (fora da vez, fase
-  errada, saldo curto). A tela nunca fica defasada.
+  errada, saldo curto). Nesses casos a tela não fica defasada; as recusas anteriores, no servidor
+  WebSocket, não devolvem estado (seção 3.19, item 8).
 - `GAME_BET` só vale na fase `apostando`, para quem pode apostar (presente e sem castigo), com
   `amount` inteiro, de no mínimo 10, múltiplo de 10 e no máximo o saldo. Não precisa ser um dos
   valores de `fichas`. `amount` ausente ou que não seja inteiro: nada muda, mas o estado volta.
@@ -713,14 +714,14 @@ Mac; nenhum deles é defeito a corrigir no port. Mudar algum exige ADR e entra a
 4. **Pedido de envio ignorado em silêncio.** Nos casos da seção 3.16 (sem `IDENTIFY`, limite,
    nome com mais de 512 caracteres, `size` inválido) não há resposta; a página desiste depois de 10 s.
 5. **Bilhete de envio solto.** O bilhete não está preso à conexão nem ao IP de quem pediu, e é
-   gasto até num `POST` recusado (403/400).
+   gasto até num `POST` recusado (403/400). Quem souber o bilhete envia no lugar do participante.
 6. **`jaEnviando` é por conexão**, não por pessoa: com duas abas, a mesma pessoa tem dois envios
    ao mesmo tempo.
 7. **Aposta fora das fichas.** `GAME_BET` aceita qualquer múltiplo de 10 até o saldo (30, 70…),
    não só os valores de `fichas`.
 8. **Recusa sem `GAME_STATE`.** Uma jogada barrada no servidor WebSocket (limite, `amount` fora de
    0…1.000.000, `action` desconhecida) não devolve estado; uma recusada pelo `JogoManagerService`
-   devolve.
+   devolve. A tela do participante só fica certa no segundo caso.
 9. **Estado `saiu` sem uso.** `Assento.Estado.saiu` existe, e o `resolver` e a tela do anfitrião
    o tratam, mas nada atribui esse estado: quem sai durante a vez fica `parou` (e a mão enfrenta
    a banca). O port mantém o valor no enum e a mesma lógica.
@@ -731,7 +732,8 @@ Mac; nenhum deles é defeito a corrigir no port. Mudar algum exige ADR e entra a
 12. **`/stream` sem limite de conexões**, ao contrário de `/stream.mp4` (4 por IP, 120 no total).
 13. **Chat antes do `IDENTIFY`.** `CHAT_SEND` não exige `IDENTIFY` aceito: sem ele, a mensagem
     chega ao anfitrião assinada com o nome provisório da conexão (`Aluno-` mais os 4 últimos
-    caracteres do IP, `fallbackName`). `PRESENCE` também é aceito antes do `IDENTIFY`.
+    caracteres do IP, `fallbackName`). `PRESENCE` também é aceito antes do `IDENTIFY`. A página só libera o chat
+    depois da entrada; só um cliente adulterado chega aqui.
 14. **`size` aceita qualquer número.** O `UPLOAD_REQUEST` lê `size` como número e o converte para
     inteiro: `2.7` vira 2 e `true` passa como 1.
 
@@ -748,12 +750,12 @@ use `StringInfo.LengthInTextElements`.
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Prof as Anfitrião (Mac)
+    actor Anfitriao as Anfitrião (Mac)
     participant App as AulaCast macOS App
     participant Net as Embedded Server (8080)
     actor Participante as Participante (Web Client)
 
-    Prof->>App: Clica em "Iniciar Transmissão"
+    Anfitriao->>App: Clica em "Iniciar Transmissão"
     App->>App: Inicializa ScreenCaptureKit e o codificador MJPEG
     App->>Net: Sobe NWListener HTTP/WebSocket na porta 8080
     App->>Net: Ativa Anúncio Bonjour (_aulacast._tcp)
@@ -777,7 +779,7 @@ sequenceDiagram
     Participante->>Net: PRESENCE (visible: false) ao sair da tela
     Net-->>App: Marca o participante como "não assistindo"
 
-    Prof->>App: Compartilha "Lista 3.pdf"
+    Anfitriao->>App: Compartilha "Lista 3.pdf"
     App->>Net: Atualiza a lista de arquivos
     Net-->>Participante: FILES (lista nova)
     Participante->>Net: GET /arquivos/<id>
