@@ -40,7 +40,25 @@ O CI (`.github/workflows/windows.yml`) roda os dois em Linux e Windows a cada PR
 ## Estrutura
 ```
 windows/
-  src/AulaCast.Core/          # regras, estado, protocolo (net8.0, sem Windows)
+  src/AulaCast.Core/          # regras, estado, protocolo, servidor, mDNS, H.264 (net8.0, sem Windows)
+  src/AulaCast.Plataforma/    # captura, Media Foundation, JPEG, miniaturas, sono, Wi-Fi (só Windows)
+  src/AulaCast.App/           # app WinUI 3: telas M3 em C# (Interface/), capturas do CI, MSIX
   tests/AulaCast.Core.Tests/  # xUnit, espelhando os testes Swift
+  tools/AulaCast.Sonda/       # sonda do CI: captura real, H.264 e JPEG no windows-latest
   scripts/preparar-nuvem.sh   # instala o .NET na sessão da nuvem (gancho em .claude/settings.json)
+  scripts/gerar-icones.py     # ícones do app e do MSIX, gerados no build (Pillow)
+  scripts/gerar-fontes.py     # instâncias estáticas das fontes da página (fontTools)
+  PROGRESSO.md                # estado do port, decisões e o que falta
 ```
+
+## Telas (ADR-015)
+- Visual do Mac: Material 3 Expressive, não Fluent. Tokens em `Interface/M3.cs`, componentes em
+  `Interface/Componentes.cs`; cada tela SwiftUI tem uma classe com o nome apontando a origem.
+- Sem `.xaml`: tudo em C#, para compilar no Linux. Para conferir o app aqui:
+  ```bash
+  pip install fonttools && python3 windows/scripts/gerar-fontes.py src/web-assets/fonts windows/src/AulaCast.App/obj/fontes
+  cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsPackageType=None \
+    -p:AppxGeneratePriEnabled=false -p:WindowsAppSDKSelfContained=false
+  ```
+- Tela nova ou mudada ganha uma cena em `Capturas.cs` (dados de `Demo.cs`); o CI salva os PNG no
+  artefato `capturas`. Compare com o SwiftUI antes de dar por pronta.

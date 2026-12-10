@@ -16,15 +16,19 @@ o lado do anfitrião.
 | Empacotador fMP4 (`FMP4Packager`) | Porte direto, no núcleo | Linux e Windows |
 | Captura (`ScreenCaptureKit`) | `Windows.Graphics.Capture` | só Windows |
 | H.264 por hardware (`VideoToolbox`) | Media Foundation (codificador H.264 do sistema) | só Windows |
-| MJPEG de reserva (`CoreImage`) | `Windows.Graphics.Imaging` ou WIC | só Windows |
-| Bonjour e `aulacast.local` (`MDNSHostnameService`) | `DnsServiceRegister` (Windows 10 1903+) e mDNS próprio | só Windows |
-| Telas SwiftUI (Material 3) | WinUI 3 (Windows App SDK) | só Windows |
+| MJPEG de reserva (`CoreImage`) | `Windows.Graphics.Imaging` (`CodificadorJPEG`) | só Windows |
+| Bonjour e `aulacast.local` (`MDNSHostnameService`) | Respondedor mDNS próprio no núcleo (`MdnsHostnameService`: sonda, anuncia, responde) | Linux e Windows |
+| Telas SwiftUI (Material 3) | WinUI 3 com componentes M3 próprios, telas em C# (ADR-015) | compila no Linux; capturas no CI do Windows |
 | Mac App Store (sandbox) | MSIX na Microsoft Store | só Windows |
 
 ## Fases
 
 Cada fase termina com o CI verde (`.github/workflows/windows.yml`). As três primeiras dão para fazer
 inteiras na nuvem, sem Windows; as duas últimas precisam de uma máquina Windows para conferir na tela.
+
+**Estado:** as cinco fases estão feitas na branch `port-windows`, com o CI do Windows compilando o app,
+abrindo cada tela (capturas como artefato), gerando o MSIX de teste e rodando a sonda de captura e
+H.264. O detalhe, as decisões e o que falta conferir numa máquina real estão em `windows/PROGRESSO.md`.
 
 0. **Base (feita).** Pasta `windows/`, CI no Linux e no Windows, regras do 21 portadas com os mesmos
    casos de teste do Swift.
@@ -45,16 +49,18 @@ inteiras na nuvem, sem Windows; as duas últimas precisam de uma máquina Window
 
 ## Riscos conhecidos
 
-- **Firewall do Windows.** Na primeira vez que o app abre a porta, o Windows pergunta se libera a rede.
-  Sem liberar a rede privada, ninguém conecta. O app precisa explicar isso na tela e conferir a regra.
+- **Firewall do Windows.** O MSIX declara as regras de entrada (TCP 80 e 8080, UDP 5353) para todos os
+  perfis, porque o Wi-Fi de uma sala costuma ser "público". O exe solto (sem pacote) recebe a pergunta
+  normal do Firewall na primeira vez. Conferir numa máquina real que a instalação pela loja não pergunta.
 - **Porta 80.** O Windows não reserva portas baixas, mas o IIS ou outro serviço do `http.sys` pode
   estar ocupando a 80. Vale a mesma reserva na 8080 do Mac.
 - **mDNS.** O próprio Windows já responde na porta 5353; publicar `aulacast.local` pode exigir a API do
   sistema em vez de um respondedor próprio. Conferir em Windows 10 e 11 antes de prometer o nome.
 - **Codificador.** Nem toda máquina tem H.264 por hardware; o Media Foundation cai para o codificador
   por software, que pesa mais. Medir em máquina modesta.
-- **Aparência.** WinUI 3 é Fluent, não Material 3. Decidir com o titular se o app de Windows segue o
-  desenho do Mac ou o do Windows antes da fase 5.
+- **Aparência (decidido).** O app de Windows segue o desenho do Mac, Material 3 Expressive, e não o
+  Fluent do WinUI ([ADR-015](adr/ADR-015-aparencia-do-app-de-windows.md)). Os componentes M3 são
+  nossos, então foco, leitor de tela e animações precisam ser conferidos numa máquina real.
 
 ## Como trabalhar na nuvem (claude.ai/code)
 
