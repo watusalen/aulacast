@@ -380,6 +380,46 @@ public sealed class MainViewModelTests : IDisposable
         m.Vm.FecharSala();
     }
 
+    /// Com a fila da tela de verdade (como o DispatcherQueue do app), a reabertura para quando a sala
+    /// abre e não tenta mais nada (a tentativa é esperada antes de ler se abriu).
+    [Fact]
+    public async Task ReaberturaComFilaDeTelaParaQuandoAbre()
+    {
+        var fila = new System.Collections.Concurrent.BlockingCollection<Action>();
+        var bomba = new Thread(() => { foreach (var a in fila.GetConsumingEnumerable()) a(); }) { IsBackground = true };
+        bomba.Start();
+        var anterior = Despachante.NaTela;
+        var postados = 0;
+        Despachante.NaTela = a => { Interlocked.Increment(ref postados); fila.Add(a); };
+        try
+        {
+            var m = await NaFila(fila, () => Montar());
+            m.Vm.EsperasParaReabrirSala = new[] { 0.05 };
+            m.Servidor.FalhaAoIniciar = true;
+            await NaFila(fila, () => { m.Vm.AbrirSala(); return 0; });
+            m.Servidor.FalhaAoIniciar = false;
+            await Esperar(() => m.Vm.IsRoomOpen);
+            await Task.Delay(150);   // a tentativa que abriu termina e o laço sai
+            var inicios = m.Servidor.Inicios;
+            var antes = Volatile.Read(ref postados);
+            await Task.Delay(300);
+            Assert.Equal(inicios, m.Servidor.Inicios);
+            Assert.Equal(antes, Volatile.Read(ref postados));   // ninguém mais tenta
+        }
+        finally
+        {
+            Despachante.NaTela = anterior;
+            fila.CompleteAdding();
+        }
+    }
+
+    private static Task<T> NaFila<T>(System.Collections.Concurrent.BlockingCollection<Action> fila, Func<T> f)
+    {
+        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fila.Add(() => { try { tcs.SetResult(f()); } catch (Exception e) { tcs.SetException(e); } });
+        return tcs.Task;
+    }
+
     [Fact]
     public async Task SalaReabreSozinhaQuandoAPortaLibera()
     {

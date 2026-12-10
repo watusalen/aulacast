@@ -18,15 +18,15 @@ O app WinUI (`windows/src/AulaCast.App`) só compila no Windows: conferir pelo C
 | 1. Contrato | Pronta (PR #3 e #4) |
 | 2. Núcleo | Pronto: modelos, gerenciadores e a orquestração (`MainViewModel` em `Orquestracao/`, com contratos para captura, codificadores, mDNS, atividade e permissão) |
 | 3. Servidor | Pronto no núcleo: HTTP/WebSocket sobre sockets, página, vídeo MJPEG e fMP4, arquivos nos dois sentidos, métricas da sessão; testes de ponta a ponta com `ClientWebSocket` e `HttpClient` |
-| 4. Vídeo e rede no Windows | A fazer |
+| 4. Vídeo e rede no Windows | Pronta em `AulaCast.Plataforma` (captura, H.264 do Media Foundation, JPEG, miniaturas, sono, Wi-Fi) e no núcleo (mDNS, codificador H.264, imagem). Provada no CI pela sonda (`windows/tools/AulaCast.Sonda`): captura real do monitor, MP4 e JPEG salvos como artefato `sonda` |
 | 5. App (telas, MSIX) | Esqueleto no CI: compila, abre, salva captura e gera MSIX sem assinatura |
 
 ## Paridade com o Mac
 | Item | Núcleo | Windows | Observação |
 | :--- | :--- | :--- | :--- |
-| Transmissão: monitor ou janela, troca ao vivo | | | |
-| Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) | | |
-| Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | | |
+| Transmissão: monitor ou janela, troca ao vivo | Contratos e regiões | `CapturaDeTelaService` (Windows.Graphics.Capture), vigia de 700 ms, janela fechada | Sonda: 5 quadros reais no CI |
+| Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) e regiões a tapar | Parte visível vira preto; o AulaCast sai pela afinidade de exibição | Decisões 12 e 14 |
+| Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | Tamanho de saída e fps na captura; taxa ao vivo no Media Foundation | |
 | Sala de espera | Pronta (abre ao abrir o app, reabre sozinha) | | |
 | Participantes com perfil | Pronto (lista por pessoa, perfil por nome) | | |
 | Lista de presença em CSV | Pronta (uma por transmissão, aviso em fila) | | |
@@ -35,7 +35,7 @@ O app WinUI (`windows/src/AulaCast.App`) só compila no Windows: conferir pelo C
 | Enquete | Pronta (CSV ao parar) | | |
 | Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | | |
 | 21 com painel do anfitrião | Pronto (espera e pausa) | | |
-| Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | | |
+| Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17 |
 | Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | | |
 | Menus enxutos | | | |
 
@@ -67,7 +67,9 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 | Seções 23 e 25 arquivos e downloads | 16 | 16 | |
 | RecebimentoTests | 19 | 19 | mais o envio de ponta a ponta |
 | MainViewModel: seções 1, 10, 13, 20, 21, 23, 25-29, SalaDeEspera, PermissaoDeTela, PerfilChamada (VM), Enquete (VM), Recebidos (VM) | ~150 | ~150 | dublês iguais aos do `TestDoubles.swift`; esperas trocadas por `await` |
-| OcultacaoDoApp: armazenamento | 4 | 4 | a parte de exclusão da captura fica para o Windows |
+| OcultacaoDoApp: armazenamento | 4 | 4 | a exclusão da captura é tapar (decisão 12), com testes próprios |
+| Codificador H.264 (comportamento do `H264FrameEncoder`) | — | 11 | motor falso; o real é provado pela sonda do CI |
+| Captura: regiões, nome da fonte, colunas, encaixe; Wi-Fi do `netsh` | — | 17 | novos, do Windows |
 
 ## Decisões
 1. Uma branch só (`port-windows`), PR rascunho, sem merge (pedido do titular para esta tarefa).
@@ -91,15 +93,29 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 8. Endereço para a turma no Windows: as interfaces vêm do `NetworkInterface`, o Wi-Fi é o tipo `Wireless80211` (o papel
    do CoreWLAN) e o cabo (`Ethernet`) vem antes de outros adaptadores; adaptadores virtuais (Hyper-V, VirtualBox, VMware)
    ficam de fora como os túneis do Mac.
-
-## Bloqueios
-Nenhum por enquanto.
-
-## O que só o titular pode fazer
-(preenchido ao longo do trabalho)
 9. `MainViewModel` no núcleo, com contratos (`ICapturaDeTela`, `ICodificadorH264`, `INomeNaRede`...). `StartStream`/`StopStream`
    devolvem `Task` (o Mac usa `Task {}` dentro): o app não espera, os testes esperam e dispensam os `sleep`. Na queda do servidor
    a sala fecha antes de a parada correr, para o mesmo efeito do Mac (sem `STREAM_ENDED` sem sala).
 10. Permissão de captura: o Windows 10 2004+ e o 11 não pedem permissão a um app desktop; `PermissaoConcedida` é o padrão e o
     texto de recusa aponta para Configurações > Privacidade e segurança > Captura de tela.
 11. Apps ocultos guardam o caminho do executável no campo `bundleID` (mesmo JSON do Mac), em `%LOCALAPPDATA%\AulaCast\apps-ocultos.json`.
+12. Apps ocultos: o Windows.Graphics.Capture não tira da captura a janela de outro app (o ScreenCaptureKit tira). A parte
+    visível das janelas dos apps ocultos vira preto na imagem do monitor, refeita a cada 250 ms (`Regioes.VisiveisDasOcultas`).
+13. Janela transmitida que muda de tamanho: a saída fica do mesmo tamanho e a imagem é encaixada com faixas pretas
+    (`Imagem.Encaixar`), como o ScreenCaptureKit faz; o codificador não troca de tamanho no meio da sessão.
+14. O próprio AulaCast sai da captura por `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, que exige Windows 10 2004
+    ou mais novo; no 1903 a 1909 a janela do AulaCast aparece na captura do monitor. Quando a fonte é a janela do próprio
+    AulaCast, a afinidade é tirada (senão a turma veria preto).
+15. H.264: só MFT síncrono (o de software da Microsoft); os de hardware são assíncronos e ficam de fora. A lógica (2 quadros
+    em voo, quadro-chave para quem entra com reenvio do último quadro em 60 ms, tempo crescente, fps ao vivo) está no núcleo
+    (`CodificadorH264`), testada com um motor falso; o motor do Windows é `MotorMediaFoundation`.
+16. A janela fechada (evento `Closed` do item) encerra a captura com o motivo do Mac ("A janela “X” foi fechada..."); minimizada,
+    a vigia avisa "sumiu" e "disponível de novo", como no Mac.
+17. Wi-Fi para as métricas: lido de `netsh wlan show interfaces` (chaves em inglês e português). O Windows não informa o
+    ruído, então `ruido` é 0; sem `Rssi`, ele vem do sinal em % (`% / 2 - 100`).
+
+## Bloqueios
+Nenhum por enquanto.
+
+## O que só o titular pode fazer
+(preenchido ao longo do trabalho)

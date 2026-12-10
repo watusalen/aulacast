@@ -522,15 +522,15 @@ public sealed partial class MainViewModel : Observavel,
                 tentativa++;
                 try { await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, espera)), ct); }
                 catch (OperationCanceledException) { return; }
-                var abriu = false;
+                // A tentativa corre na fila da tela; espera ela terminar para saber se abriu.
+                var tentativaFeita = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 Despachante.NaTela(() =>
                 {
-                    if (ct.IsCancellationRequested) { abriu = true; return; }
-                    if (IsRoomOpen) { abriu = true; return; }
-                    if (IsStarting || IsStreaming || IsStopping) return;
-                    AbrirSala();
-                    abriu = IsRoomOpen;
+                    if (ct.IsCancellationRequested || IsRoomOpen) { tentativaFeita.TrySetResult(true); return; }
+                    if (IsStarting || IsStreaming || IsStopping) { tentativaFeita.TrySetResult(false); return; }
+                    try { AbrirSala(); } finally { tentativaFeita.TrySetResult(IsRoomOpen); }
                 });
+                var abriu = await tentativaFeita.Task;
                 if (abriu) break;
             }
             Despachante.NaTela(() => { if (reaberturaDaSala == cts) reaberturaDaSala = null; });
