@@ -353,8 +353,8 @@ Regras do servidor (`WebSocketHandlerService.processClientJSON` e `MainViewModel
   atual, sem executar nada.
 - Fora isso, a jogada passa pelo `JogoManagerService`, e o servidor **sempre** devolve um
   `GAME_STATE` a quem a mandou, mesmo quando a jogada é recusada em silêncio (fora da vez, fase
-  errada, saldo curto). Nesses casos a tela não fica defasada; as recusas anteriores, no servidor
-  WebSocket, não devolvem estado (seção 3.19, item 8).
+  errada, saldo curto). Nesses casos a tela não fica defasada; as jogadas barradas antes, no servidor
+  WebSocket (limite, `amount` ou `action` inválidos), não devolvem estado (seção 3.19, item 8).
 - `GAME_BET` só vale na fase `apostando`, para quem pode apostar (presente e sem castigo), com
   `amount` inteiro, de no mínimo 10, múltiplo de 10 e no máximo o saldo. Não precisa ser um dos
   valores de `fichas`. `amount` ausente ou que não seja inteiro: nada muda, mas o estado volta.
@@ -732,8 +732,8 @@ Mac; nenhum deles é defeito a corrigir no port. Mudar algum exige ADR e entra a
 12. **`/stream` sem limite de conexões**, ao contrário de `/stream.mp4` (4 por IP, 120 no total).
 13. **Chat antes do `IDENTIFY`.** `CHAT_SEND` não exige `IDENTIFY` aceito: sem ele, a mensagem
     chega ao anfitrião assinada com o nome provisório da conexão (`Aluno-` mais os 4 últimos
-    caracteres do IP, `fallbackName`). `PRESENCE` também é aceito antes do `IDENTIFY`. A página só libera o chat
-    depois da entrada; só um cliente adulterado chega aqui.
+    caracteres do IP, `fallbackName`). `PRESENCE` também é aceito antes do
+    `IDENTIFY`. A página só libera o chat depois da entrada; só um cliente adulterado chega aqui.
 14. **`size` aceita qualquer número.** O `UPLOAD_REQUEST` lê `size` como número e o converte para
     inteiro: `2.7` vira 2 e `true` passa como 1.
 
