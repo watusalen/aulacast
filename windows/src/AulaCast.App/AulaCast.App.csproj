@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- App do anfitrião para Windows (WinUI 3). Só compila no Windows: o CI confere (windows.yml).
+       Visual igual ao do Mac (ADR-015): Material 3 Expressive, não Fluent. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.18362.0</SupportedOSPlatformVersion>
+    <RootNamespace>AulaCast.App</RootNamespace>
+    <AssemblyName>AulaCast</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- Sem o runtime instalado à parte: o Windows App SDK vai junto (exe solto e MSIX). -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <!-- Ícones gerados no build por windows/scripts/gerar-icones.py (como o Mac, nada de imagem versionada). -->
+    <PastaDosIcones>$(MSBuildThisFileDirectory)obj\icones\</PastaDosIcones>
+    <ApplicationIcon Condition="Exists('$(PastaDosIcones)AulaCast.ico')">$(PastaDosIcones)AulaCast.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <!-- Avisos do gerador de XAML viram erro no código nosso, não nos arquivos gerados. -->
+    <WarningsNotAsErrors>CS8669</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+  </ItemGroup>
+
+  <!-- Fontes e página do participante vêm de src/web-assets: copiadas no build, nunca duplicadas. -->
+  <ItemGroup>
+    <Content Include="..\..\..\src\web-assets\fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\src\web-assets\**\*" Exclude="..\..\..\src\web-assets\tests\**;..\..\..\src\web-assets\node_modules\**" Link="web-assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PastaDosIcones)*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <!-- Gera os ícones antes de compilar, se ainda não existirem (precisa de Python com Pillow). -->
+  <Target Name="GerarIcones" BeforeTargets="PrepareForBuild" Condition="!Exists('$(PastaDosIcones)AulaCast.ico')">
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\scripts\gerar-icones.py&quot; &quot;$(PastaDosIcones.TrimEnd('\'))&quot;" />
+    <ItemGroup>
+      <Content Include="$(PastaDosIcones)*.png" Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+    <PropertyGroup>
+      <ApplicationIcon>$(PastaDosIcones)AulaCast.ico</ApplicationIcon>
+    </PropertyGroup>
+  </Target>
+</Project>

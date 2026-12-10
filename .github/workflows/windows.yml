@@ -1,5 +1,5 @@
-# Port para Windows (docs/port-windows.md). O núcleo roda no Linux e no Windows; o app de Windows,
-# quando existir, compila só na máquina Windows. A página do participante é a mesma dos dois apps,
+# Port para Windows (docs/port-windows.md). O núcleo roda no Linux e no Windows; o app de Windows
+# compila só na máquina Windows. A página do participante é a mesma dos dois apps,
 # por isso os testes dela também rodam aqui.
 name: Windows
 
@@ -42,3 +42,58 @@ jobs:
       - name: Testes do cliente web
         working-directory: src/web-assets
         run: node --test tests/*.test.js
+
+  app:
+    name: App de Windows (build, capturas, MSIX)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pillow (ícones gerados no build)
+        run: python -m pip install --quiet pillow
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Compilar o app (exe solto, para as capturas)
+        run: >
+          msbuild windows/src/AulaCast.App/AulaCast.App.csproj /restore /m /v:minimal
+          /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64
+          /p:WindowsPackageType=None /p:OutDir=${{ github.workspace }}\saida\app\
+
+      - name: Capturas das telas
+        shell: pwsh
+        run: |
+          $pasta = "${{ github.workspace }}\saida\capturas"
+          New-Item -ItemType Directory -Force $pasta | Out-Null
+          $p = Start-Process -FilePath "${{ github.workspace }}\saida\app\AulaCast.exe" -ArgumentList "--capturas", "`"$pasta`"" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Error "O app não fechou em 3 min" }
+          Get-ChildItem $pasta | Format-Table Name, Length
+          if (Test-Path "$pasta\capturas.log") { Get-Content "$pasta\capturas.log" }
+          if (-not (Get-ChildItem $pasta -Filter *.png)) { Write-Error "Nenhuma captura gerada"; exit 1 }
+          if (Select-String -Path "$pasta\capturas.log" -Pattern "^erro" -Quiet) { exit 1 }
+
+      - name: Guardar as capturas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: saida/capturas
+
+      - name: Pacote MSIX de teste (sem assinatura)
+        run: >
+          msbuild windows/src/AulaCast.App/AulaCast.App.csproj /restore /m /v:minimal
+          /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64
+          /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=false
+          /p:AppxBundle=Never /p:UapAppxPackageBuildMode=SideloadOnly
+          /p:AppxPackageDir=${{ github.workspace }}\saida\msix\
+
+      - name: Guardar o MSIX
+        uses: actions/upload-artifact@v4
+        with:
+          name: msix
+          path: saida/msix/**/*.msix
+          if-no-files-found: error
