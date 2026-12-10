@@ -89,7 +89,7 @@ Enviada pelo servidor assim que o aluno conecta. Carrega o estado atual do chat 
 transmissão: sem isso, quem entra (ou reconecta) no meio da aula veria o campo de mensagem
 liberado com o chat desligado, ou o último quadro congelado como se a aula estivesse ao vivo
 quando ela está pausada ou encerrada. `stream` é `live`, `paused` ou `ended` (este com
-`reason`). `chatVisibleToClass` diz se a conversa entre alunos está aberta (seção 3.12). `files` é a lista de arquivos compartilhados (seção 3.4). `pinned` só vem quando há mensagem fixada (seção 3.11).
+`reason`). `chatVisibleToClass` diz se a conversa entre alunos está aberta (seção 3.12). `files` é a lista de arquivos compartilhados (seção 3.4). `pinned` só vem quando há mensagem fixada (seção 3.11). `stream` também pode ser `idle` (sala de espera, seção 3.7). O `CONNECTED` traz ainda `upload` (seção 3.16), `poll` e `polls` (seção 3.14), `metricas` e, só em build de depuração, `debugConsole` (seção 3.13).
 ```json
 {
   "type": "CONNECTED",
@@ -117,6 +117,27 @@ assina o chat.
 }
 ```
 
+**`IDENTIFY_ACCEPTED` e `IDENTIFY_REJECTED` (servidor → participante).** A resposta vai só à
+conexão que mandou o `IDENTIFY`. O aceite não tem payload; a recusa traz o motivo pronto para a
+tela, e a página reabre a entrada com ele.
+```json
+{ "type": "IDENTIFY_ACCEPTED" }
+{ "type": "IDENTIFY_REJECTED", "payload": { "reason": "Digite pelo menos 2 letras" } }
+```
+- `reason` (texto): um de três textos fixos.
+
+| Nome recebido, sem os espaços e quebras de linha das pontas | `reason` |
+| :--- | :--- |
+| Vazio (ou `name` ausente ou que não é texto) | Digite seu nome para entrar |
+| 1 caractere | Digite pelo menos 2 letras |
+| Mais de 40 caracteres | Use até 40 caracteres |
+
+Regras do servidor: o nome aceito é o já aparado. Depois da recusa a conexão continua aberta e
+pode mandar outro `IDENTIFY`; um `IDENTIFY` aceito de novo troca o nome da conexão. Sem
+`IDENTIFY` aceito, a conexão recebe as mensagens para todos (`STREAM_*`, `FILES`, `UPLOAD_CONFIG`
+etc.), mas o servidor ignora mão, voto, jogo, envio de arquivos e métricas dela (o chat e o
+`PRESENCE` são exceções; ver a seção 3.19).
+
 #### 3.3. Presença na Tela (`PRESENCE`)
 Enviada pelo aluno quando a aula deixa de estar (ou volta a estar) à vista.
 ```json
@@ -136,6 +157,12 @@ lista vai em `payload.files` do `CONNECTED`. O download é uma requisição HTTP
 RFC 6266/5987, e um nome só ASCII de reserva). O arquivo é lido do disco em pedaços de
 256 KB, e o próximo só sai quando o anterior foi entregue — um arquivo grande não vai
 inteiro para a memória. Id desconhecido, arquivo removido ou apagado do disco: 404.
+A resposta 200 traz `Content-Type: application/octet-stream`, `Content-Length` (lido do disco no
+momento do pedido), `Content-Disposition`, `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` e `Connection: close`. A 404 é
+`text/plain; charset=utf-8` com o corpo "Arquivo não disponível. O anfitrião pode tê-lo
+removido.". A rota não exige `IDENTIFY`; o anfitrião vê quantos downloads estão em andamento e
+quantos IPs baixaram cada arquivo até o fim.
 ```json
 {
   "type": "FILES",
@@ -176,19 +203,41 @@ cliente adulterado que reative o campo segue sem alcançar o professor.
 }
 ```
 
-#### 3.7. Estado da Transmissão
-Mensagens de controle enviadas pelo servidor: `STREAM_STARTED` quando a transmissão começa
-(ou recomeça depois de uma queda), `STREAM_PAUSED` e `STREAM_RESUMED` quando o professor
-congela ou retoma a imagem, e `STREAM_ENDED` quando a captura termina. O último estado
-anunciado é repetido no `CONNECTED` de quem chega depois.
+#### 3.7. Estado da Transmissão (`STREAM_STARTED`, `STREAM_PAUSED`, `STREAM_RESUMED`, `STREAM_ENDED`)
+Enviadas pelo servidor a **todas** as conexões WebSocket, inclusive as que ainda não fizeram
+`IDENTIFY` (`broadcastControlMessage`). O servidor guarda o último estado anunciado e o repete
+no campo `stream` do `CONNECTED` de quem chega depois (seção 3.1).
+
+| Mensagem | Quando sai | `CONNECTED.stream` depois dela |
+| :--- | :--- | :--- |
+| `STREAM_STARTED` | O anfitrião inicia a transmissão (também quando recomeça depois de a captura cair) | `live` |
+| `STREAM_PAUSED` | O anfitrião congela a imagem, ou a janela transmitida some | `paused` |
+| `STREAM_RESUMED` | O anfitrião retoma a imagem | `live` |
+| `STREAM_ENDED` | O anfitrião para a transmissão, ou a captura cai sozinha | `ended` (com `reason`) |
+
+Antes da primeira transmissão, e de novo quando o servidor é reiniciado (`reset()`), o estado
+é `idle` (sala de espera, ADR-010); nenhuma mensagem `STREAM_*` anuncia o `idle`, ele só
+aparece no `CONNECTED`.
+
+`STREAM_STARTED`, `STREAM_PAUSED` e `STREAM_RESUMED` **não têm a chave `payload`**: o JSON é só
+o `type`.
 ```json
-{
-  "type": "STREAM_ENDED",
-  "payload": {
-    "reason": "O monitor utilizado foi desconectado."
-  }
-}
+{ "type": "STREAM_STARTED" }
+{ "type": "STREAM_PAUSED" }
+{ "type": "STREAM_RESUMED" }
+{ "type": "STREAM_ENDED", "payload": { "reason": "O monitor utilizado foi desconectado." } }
 ```
+- `reason` (texto, sempre presente em `STREAM_ENDED`): `""` quando o anfitrião parou a
+  transmissão; o texto do erro mostrado ao anfitrião quando a captura caiu sozinha
+  (`captureDidStopUnexpectedly`). No `CONNECTED` o mesmo texto vai em `payload.reason`, ao lado
+  de `stream: "ended"`; nos outros estados `reason` não vai.
+
+Regras do servidor:
+- Os valores do payload são sempre texto (`[String: String]`).
+- Na parada pelo anfitrião, `STREAM_ENDED` só sai se houve transmissão e a sala continua aberta
+  (servidor no ar). Se o servidor já caiu, ninguém é avisado e o estado `ended` não é gravado.
+- Efeitos no jogo de 21 (seção 3.15): `STREAM_STARTED` e `STREAM_RESUMED` encerram as mesas e
+  desligam o jogo; parar a transmissão religa o jogo. Cada mudança manda um `GAME_STATE` novo.
 
 #### 3.8. Batimento (`PING` / `PONG`)
 O cliente manda `{"type":"PING"}` a cada 10 s e o servidor responde `{"type":"PONG"}`. Sem
@@ -265,6 +314,431 @@ Só acréscimos; nenhuma mensagem, campo ou rota existente mudou.
 `POLL_RESULT` só vai a quem já votou (o próprio votante na hora; a turma no máximo 1 por segundo, com os últimos totais); `POLL_CLOSED`, a todos. `CONNECTED.poll` traz o retrato (`state: "open"|"closed"`, totais só se `closed`). **O servidor nunca envia o voto de ninguém (não há `mine`)**: o navegador guarda o seu e o reenvia como `POLL_VOTE` ao reconectar. `POLL_VOTE` substitui o voto. Servidor: exige nome validado, 10 votos/10 s por IP, ignora JSON torto, ids de até 64 caracteres e no máximo 6 opções; as regras (aberta, `id`, opções da enquete, única = 1, múltipla = 1..N) são do `EnqueteManagerService`. Nenhum voto de outra pessoa vai ao fio.
 
 **CSV** (`EnqueteCSV`, `~/Documents/AulaCast/Enquetes/enquetes-AAAA-MM-DD-HHmm.csv`): `;`, UTF-8 com BOM, CRLF. Cabeçalho `Enquete;Tipo;Votos anônimos;Opção;Votos;Percentual;Quem votou`; uma linha por opção; Tipo "Escolha única" ou "Múltipla escolha"; Votos anônimos "Sim"/"Não"; Percentual inteiro sobre quem votou (`40%`); "Quem votou" com os nomes separados por ` / ` (vazio nas anônimas).
+
+
+#### 3.15. Jogo de 21 (`GAME_JOIN`, `GAME_LEAVE`, `GAME_BET`, `GAME_ACTION`, `GAME_STATE`, ADR-013)
+Jogo de 21 para os participantes passarem o tempo na sala de espera. **O servidor decide tudo**
+(fila, mesas, vez, cartas, saldo): o participante só manda a intenção, e a página desenha o
+`GAME_STATE` que recebe. Regras do jogo em `JogoManagerService` e `VinteEUm`; ligação com a rede
+em `MainViewModel+Jogo.swift`; tela em `game-panel.js`.
+
+**Do participante para o servidor.** As quatro mensagens só valem depois do `IDENTIFY` aceito.
+```json
+{ "type": "GAME_JOIN" }
+{ "type": "GAME_LEAVE" }
+{ "type": "GAME_BET", "payload": { "amount": 20 } }
+{ "type": "GAME_ACTION", "payload": { "action": "hit" } }
+```
+- `GAME_JOIN` (sem payload): botão Jogar, ou "Voltar à mesa". Entra na fila; quando a fila junta
+  `lugares` pessoas, abre uma mesa. Quem tinha saído da mesa e volta paga a penalidade (perde 25%
+  do saldo) e espera uma rodada.
+- `GAME_LEAVE` (sem payload): botões Sair, Sair da mesa e Fechar. Sai da fila ou da mesa; a mesa
+  segue sem a pessoa. Na mesa, o lugar fica guardado (`ausente`) até alguém da fila ocupá-lo no
+  começo de uma rodada; um segundo `GAME_LEAVE` (botão Fechar) larga o lugar de vez. Se todos da
+  mesa saem, ela fecha.
+- `GAME_BET.amount` (inteiro): aposta da rodada, em pontos. Substitui a aposta anterior da mesma
+  rodada.
+- `GAME_ACTION.action`: `hit` (pedir carta), `stand` (parar) ou `double` (dobrar a aposta,
+  receber uma carta e parar).
+
+Regras do servidor (`WebSocketHandlerService.processClientJSON` e `MainViewModel.receberJogada`):
+- Sem `IDENTIFY` aceito, a mensagem é ignorada, sem resposta.
+- Limite de **30 mensagens a cada 10 s por conexão** (`limiteDeJogadas`). Acima disso, a
+  mensagem é ignorada, sem resposta. O mesmo contador vale para `UPLOAD_REQUEST` (seção 3.16).
+- Se o payload trouxer `amount` fora de 0…1.000.000, ou `action` fora de `hit`/`stand`/`double`,
+  a mensagem inteira é ignorada, sem resposta, seja qual for o `type`.
+- O nome que aparece na mesa é o do `IDENTIFY`, e a identidade é a pessoa da lista de presença
+  (`AttendanceLedger`), não a conexão: duas abas da mesma pessoa veem a mesma mesa.
+- Com a transmissão ao vivo (não pausada) a sala não joga: o servidor só devolve o `GAME_STATE`
+  atual, sem executar nada.
+- Fora isso, a jogada passa pelo `JogoManagerService`, e o servidor **sempre** devolve um
+  `GAME_STATE` a quem a mandou, mesmo quando a jogada é recusada em silêncio (fora da vez, fase
+  errada, saldo curto). A tela nunca fica defasada.
+- `GAME_BET` só vale na fase `apostando`, para quem pode apostar (presente e sem castigo), com
+  `amount` inteiro, de no mínimo 10, múltiplo de 10 e no máximo o saldo. Não precisa ser um dos
+  valores de `fichas`. `amount` ausente ou que não seja inteiro: nada muda, mas o estado volta.
+- `GAME_ACTION` só vale na fase `jogando`, na vez da pessoa e com a mão em `espera`. `double`
+  exige duas cartas, não ter dobrado e saldo maior ou igual à aposta.
+- Se todas as conexões da pessoa caem, ela só sai da fila ou da mesa se não voltar em 45 s
+  (`toleranciaDaQueda`). Enquanto isso, se for a vez dela, o prazo da jogada faz "parar".
+
+Prazos e regras da mesa (constantes de `JogoManagerService`):
+
+| Constante | Valor |
+| :--- | :--- |
+| Saldo inicial | 500 pontos; quem fica com menos de 10 volta a 500 na rodada seguinte |
+| Aposta mínima | 10 (múltiplos de 10) |
+| Fichas oferecidas | 10, 20, 50, 100 |
+| Lugares por mesa | 2 a 6 (padrão 4), escolhido pelo anfitrião; vale para as próximas mesas |
+| Prazo da aposta | 20 s; sem aposta, a última se repete sozinha até 2 rodadas seguidas |
+| Prazo da jogada | 15 s; ao acabar, a mão para (`tempoEsgotado`) |
+| Ritmo da banca | 1 s por carta; a banca para em qualquer 17 |
+| Pausa entre rodadas | 6 s |
+| Penalidade da volta | 25% do saldo e uma rodada de espera (`castigo`) |
+| Pagamento | blackjack paga 3:2; empate devolve a aposta |
+
+**Do servidor para o participante: `GAME_STATE`.** É o retrato do jogo **visto por uma pessoa**.
+Vai só a conexões identificadas, e a todas as conexões da pessoa:
+- logo depois do `IDENTIFY` aceito (jogo ligado ou não);
+- em resposta a cada `GAME_*` dela;
+- quando algo muda na mesa ou na fila dela (aposta, carta, vez, prazo, fim da rodada);
+- a todos os identificados, quando o anfitrião liga ou desliga o jogo, a transmissão começa ou
+  é retomada (o jogo acaba, sem penalidade, e a aposta de mão não resolvida volta ao saldo), ou a
+  transmissão para (o jogo volta ligado).
+
+Na mesa, com a vez de quem recebe:
+```json
+{
+  "type": "GAME_STATE",
+  "payload": {
+    "habilitado": true,
+    "lugares": 4,
+    "fichas": [10, 20, 50, 100],
+    "estado": "mesa",
+    "mesa": {
+      "id": 1,
+      "rodada": 2,
+      "fase": "jogando",
+      "mensagem": "Vez de Ana Beatriz",
+      "banca": { "cartas": ["KS", "??"], "total": 10, "rotulo": "10" },
+      "assentos": [
+        { "nome": "Ana Beatriz", "voce": true, "saldo": 500, "aposta": 20, "cartas": ["9H", "AD"], "total": "10 / 20",
+          "estado": "espera", "ausente": false, "castigo": 0, "participa": true, "dobrou": false, "vez": true,
+          "tempoEsgotado": false, "apostaRepetida": false },
+        { "nome": "Carlos", "voce": false, "saldo": 400, "aposta": 50, "cartas": ["10C", "7S"], "total": "17",
+          "estado": "espera", "ausente": false, "castigo": 0, "participa": true, "dobrou": false, "vez": false,
+          "tempoEsgotado": false, "apostaRepetida": false }
+      ],
+      "restam": 12,
+      "acoes": { "pedir": true, "parar": true, "dobrar": true },
+      "podeApostar": false,
+      "apostou": 20
+    },
+    "saldo": 500,
+    "ganhos": 20,
+    "ranking": {
+      "top": [
+        { "posicao": 1, "nome": "Ana Beatriz", "ganhos": 20, "voce": true },
+        { "posicao": 2, "nome": "Carlos", "ganhos": -50, "voce": false }
+      ],
+      "voce": { "posicao": 1, "ganhos": 20 },
+      "total": 2
+    }
+  }
+}
+```
+No fim da rodada, cada assento que jogou ganha `delta` e `desfecho` (só na fase `fim`):
+```json
+{ "nome": "Carlos", "voce": true, "saldo": 400, "aposta": 50, "cartas": ["10C", "7S"], "total": "17",
+  "estado": "parou", "ausente": false, "castigo": 0, "participa": true, "dobrou": false, "vez": false,
+  "tempoEsgotado": false, "apostaRepetida": false, "delta": -50, "desfecho": "derrota" }
+```
+Na fila, fora do jogo, e com o jogo desligado:
+```json
+{ "type": "GAME_STATE", "payload": { "habilitado": true, "lugares": 4, "fichas": [10, 20, 50, 100], "estado": "fila",
+  "fila": { "posicao": 2, "total": 3, "lugares": 4 }, "saldo": 500, "ganhos": 0, "ranking": { "top": [], "total": 0 } } }
+{ "type": "GAME_STATE", "payload": { "habilitado": true, "lugares": 4, "fichas": [10, 20, 50, 100], "estado": "fora",
+  "ranking": { "top": [], "total": 0 } } }
+{ "type": "GAME_STATE", "payload": { "habilitado": false, "lugares": 4, "fichas": [10, 20, 50, 100], "estado": "fora",
+  "ranking": { "top": [], "total": 0 } } }
+```
+Quem saiu da mesa e ainda tem o lugar guardado recebe `estado: "fora"` **com** `mesa` (a mesma
+estrutura do primeiro exemplo), mais `"podeVoltar": true` e `"penalidade": 25`.
+
+Campos do payload:
+- `habilitado` (bool): o jogo está ligado. Desligado, a página esconde o botão Jogar.
+- `lugares` (int): lugares das próximas mesas.
+- `fichas` (lista de int): valores dos botões de aposta (`[10, 20, 50, 100]`).
+- `estado`: `mesa` (sentado e presente), `fila` (esperando mesa) ou `fora` (nem um nem outro, ou
+  saiu da mesa com o lugar guardado).
+- `mesa` (objeto, só com lugar numa mesa): ver abaixo.
+- `fila` (objeto, só na fila): `posicao` (1 = a próxima a sentar), `total` (pessoas na fila) e
+  `lugares` (quantas a mesa precisa).
+- `podeVoltar` (`true`) e `penalidade` (`25`, em %): só para quem saiu da mesa com o lugar
+  guardado.
+- `saldo` e `ganhos` (int): pontos da pessoa e saldo de ganhos e perdas na aula. Só existem
+  depois do primeiro `GAME_JOIN` da aula.
+- `ranking.top`: até 3 linhas `{posicao, nome, ganhos, voce}`, de quem mais ganhou na aula. Só
+  entra quem apostou em alguma rodada; empate divide a posição (1, 1, 3).
+  `ranking.voce` (`{posicao, ganhos}`) só vem se a pessoa está no ranking; `ranking.total` é
+  quantas pessoas estão nele.
+
+Campos de `mesa`:
+- `id` (int), `rodada` (int, começa em 1).
+- `fase`: `apostando`, `jogando`, `banca` (a banca compra) ou `fim` (resultado na tela).
+- `mensagem` (texto pronto para a tela), por exemplo "Façam suas apostas", "Vez de Ana Beatriz",
+  "A banca revela a carta", "Fim da rodada 2", "Carlos saiu. A mesa continua".
+- `banca.cartas`: códigos das cartas; a segunda vai como `"??"` enquanto não é revelada.
+  `banca.total` (int): com a carta fechada, só os pontos da primeira; revelada, o total da mão;
+  `0` sem cartas. `banca.rotulo` (texto): o que a tela mostra (`"1 / 11"` com um ás aberto e a
+  outra fechada; `""` sem cartas).
+- `assentos`: um por lugar, na ordem da mesa. **Todos na mesa veem o saldo, a aposta e as cartas
+  de todos.**
+  - `nome`, `voce` (é quem recebe), `saldo`, `aposta`.
+  - `cartas`: códigos valor + naipe, com naipe `S` (espadas), `H` (copas), `D` (ouros) ou
+    `C` (paus): `"KS"`, `"10H"`, `"AD"`.
+  - `total` (texto): `""` sem cartas, `"17"`, ou `"10 / 20"` com ás que ainda vale 1 ou 11.
+  - `estado`: `espera`, `parou`, `estourou`, `blackjack`, `fora` (não jogou a rodada) ou `saiu`
+    (ver dúvidas).
+  - `ausente` (saiu da mesa), `castigo` (rodadas que ainda espera depois de voltar), `participa`
+    (apostou nesta rodada), `dobrou`, `vez` (é a vez deste lugar), `tempoEsgotado` (parou porque
+    o prazo acabou), `apostaRepetida` (a aposta se repetiu sozinha).
+  - `delta` (int, ganho ou perda da rodada) e `desfecho` (`blackjack`, `vitoria`, `empate`,
+    `derrota` ou `estouro`): só na fase `fim` e só em quem jogou.
+- `restam` (int, segundos, arredondado para cima): tempo do prazo atual (aposta, jogada ou pausa
+  entre rodadas). Ausente quando não há prazo (fase `banca`, ou a banca com blackjack).
+- `acoes` (`{pedir, parar, dobrar}`, bools), `podeApostar` (bool) e `apostou` (int, aposta da
+  pessoa nesta rodada): o que os botões de quem recebe podem fazer agora.
+
+`GAME_STATE` nunca traz a carta fechada da banca, e a página não pode deduzi-la do payload.
+
+#### 3.16. Envio de arquivos ao anfitrião (`UPLOAD_CONFIG`, `UPLOAD_REQUEST`, `UPLOAD_READY`, `UPLOAD_REJECTED` e `POST /upload/<bilhete>`, ADR-013)
+O participante envia arquivos ao anfitrião em duas etapas: pede pelo WebSocket, já identificado,
+e recebe um bilhete de uso único; depois manda o corpo do arquivo por HTTP. O servidor nunca
+confia no navegador: nome, tamanho e destino são conferidos de novo em `UploadReceiverService`.
+Na página, `file-uploader.js` manda um arquivo por vez.
+
+**`UPLOAD_CONFIG` (servidor → participante).** Sai a **todas** as conexões, inclusive as não
+identificadas, quando o anfitrião liga ou desliga o recebimento ou troca o limite. O mesmo objeto
+vai em `payload.upload` do `CONNECTED` de quem chega depois.
+```json
+{ "type": "UPLOAD_CONFIG", "payload": { "enabled": true, "maxBytes": 25000000 } }
+```
+- `enabled` (bool): o anfitrião está recebendo arquivos.
+- `maxBytes` (int): tamanho máximo de um arquivo, em bytes (1 MB = 1.000.000 bytes). O app
+  oferece 10, 25, 50, 100, 200 e 500 MB (`limitesPermitidos`).
+
+Até o anfitrião configurar, o `CONNECTED` traz `{ "enabled": false, "maxBytes": 10000000 }`. A
+página confere o tamanho antes de pedir, para recusar sem gastar a rede, mas o servidor confere
+de novo.
+
+**`UPLOAD_REQUEST` (participante → servidor).** Pede para enviar um arquivo.
+```json
+{ "type": "UPLOAD_REQUEST", "payload": { "name": "Trabalho final.pdf", "size": 2483117 } }
+```
+- `name` (texto): nome do arquivo no computador do participante.
+- `size` (int): tamanho em bytes. É o `Content-Length` que o `POST` vai ter de trazer.
+
+Regras do servidor. O pedido é **ignorado, sem resposta**, quando:
+- a conexão não tem `IDENTIFY` aceito;
+- passou do limite de 30 mensagens a cada 10 s da conexão (o mesmo contador do `GAME_*`, seção
+  3.15);
+- `name` falta, está vazio ou tem mais de 512 caracteres;
+- `size` falta, não é número ou é negativo.
+
+Sem resposta, a página desiste depois de 10 s ("O anfitrião não respondeu. Tente de novo").
+Passando dessas conferências, o servidor sempre responde com `UPLOAD_READY` ou `UPLOAD_REJECTED`,
+só a quem pediu.
+
+**`UPLOAD_READY` (servidor → participante).** O pedido foi aceito.
+```json
+{ "type": "UPLOAD_READY", "payload": { "token": "9F1C2D7E-4B3A-4E8F-9C21-6A0B5D3E7F10" } }
+```
+- `token` (texto, UUID): o bilhete. Vale uma vez, por 120 s, para o `POST /upload/<token>`.
+
+**`UPLOAD_REJECTED` (servidor → participante).** O pedido foi recusado.
+```json
+{ "type": "UPLOAD_REJECTED", "payload": { "reason": "grande", "message": "O arquivo passa do limite de 25 MB" } }
+```
+- `reason` (texto): o motivo, para a página decidir o que fazer. Com `grande` a página marca o
+  arquivo como recusado de vez; com os outros, como falha que pode ser tentada de novo.
+- `message` (texto): frase pronta para mostrar ao participante.
+
+As conferências são feitas nesta ordem, e a primeira que falha dá o motivo:
+
+| `reason` | Quando | `message` |
+| :--- | :--- | :--- |
+| `desligado` | O anfitrião não está recebendo | O anfitrião não está recebendo arquivos agora |
+| `vazio` | `size` é 0 | O arquivo está vazio |
+| `grande` | `size` passa de `maxBytes` | O arquivo passa do limite de 25 MB (o limite atual, em MB ou KB) |
+| `nomeInvalido` | Não sobra nome depois da limpeza (ver abaixo) | Esse nome de arquivo não pode ser usado |
+| `jaEnviando` | A conexão já tem um envio em curso ou um bilhete válido | Você já tem um envio em andamento |
+| `ocupado` | Envios em curso + bilhetes válidos já somam 4 (`maxEnviosSimultaneos`) | Muitos envios ao mesmo tempo. Tente de novo em instantes |
+
+Limpeza do nome (`nomeLimpo`): tira o caminho (o que vem antes do último `/`, `\` ou `:`), os
+caracteres de controle, os espaços das pontas e os pontos do começo; acima de 120 caracteres,
+corta mantendo a extensão (se ela tiver até 12 caracteres).
+
+**`POST /upload/<bilhete>` (HTTP).** O navegador manda o arquivo como corpo cru da requisição
+(`XMLHttpRequest.send(arquivo)`, não `multipart/form-data`), com progresso.
+```
+POST /upload/9F1C2D7E-4B3A-4E8F-9C21-6A0B5D3E7F10 HTTP/1.1
+Content-Length: 2483117
+
+<bytes do arquivo>
+```
+Regras do servidor:
+- O bilhete é consumido no primeiro `POST`, mesmo quando a resposta é de erro. Ele não está preso
+  à conexão nem ao IP de quem pediu.
+- `Content-Length` é obrigatório e precisa ser igual ao `size` do pedido. Envio em pedaços
+  (`Transfer-Encoding: chunked`) não é aceito. O `Content-Type` da requisição é ignorado.
+- O corpo é gravado em disco aos poucos (pedaços de até 256 KB), num arquivo temporário. Ao
+  terminar, vai para `<pasta de recebidos>/AAAA-MM-DD/<nome do participante>/<nome limpo>`, com
+  " (2)", " (3)"… antes da extensão se o nome já existir. A pasta padrão é
+  `~/Documents/AulaCast/Recebidos` (`PastasDoApp.recebidos`), e o anfitrião pode trocá-la.
+- Toda resposta tem `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store` e
+  `Connection: close`, e o servidor fecha a conexão em seguida.
+
+| Status | Corpo | Quando |
+| :--- | :--- | :--- |
+| 200 | `{"ok":true}` | Arquivo gravado |
+| 403 | `{"ok":false,"erro":"Envio não autorizado"}` | Bilhete desconhecido, já usado ou vencido |
+| 400 | `{"ok":false,"erro":"Tamanho diferente do combinado"}` | `Content-Length` ausente ou diferente de `size` |
+| 413 | `{"ok":false,"erro":"Arquivo maior que o combinado"}` | Chegaram mais bytes que `size` |
+| 408 | `{"ok":false,"erro":"Envio parado"}` | 30 s sem receber nada |
+| 500 | `{"ok":false,"erro":"Não foi possível gravar o arquivo"}` | Falha ao criar a pasta, gravar ou mover o arquivo |
+
+Se a conexão cai no meio, o servidor não responde e apaga o que foi gravado. Em qualquer falha o
+arquivo temporário é apagado. A página mostra o `erro` da resposta, ou uma frase própria quando
+não há JSON.
+
+#### 3.17. Ambiente e eventos do navegador (`ENV` e `EVENT`, ADR-006)
+As duas mensagens alimentam o arquivo de métricas da sessão (seção 3.13). Vão do participante
+para o servidor, o servidor nunca responde, e nada delas chega a outros participantes. As duas
+só valem depois do `IDENTIFY` aceito; antes disso são ignoradas. Na página, quem manda é
+`metrics-reporter.js`, e só com `metricas: "true"` no `CONNECTED` (em todo build).
+
+**`ENV`.** O navegador manda uma vez, na primeira amostra de métricas (transmissão ao vivo e
+participante identificado).
+```json
+{
+  "type": "ENV",
+  "payload": {
+    "userAgent": "Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+    "plataforma": "Android",
+    "telaLarg": 412,
+    "telaAlt": 915,
+    "dpr": 2.625,
+    "idioma": "pt-BR",
+    "conexao": { "tipo": "4g", "downlinkMbps": 10, "rttMs": 50 }
+  }
+}
+```
+- `userAgent` (texto, até 200): `navigator.userAgent`.
+- `plataforma` (texto, até 40): `navigator.userAgentData.platform` ou `navigator.platform`.
+- `telaLarg` e `telaAlt` (número, 0 a 20.000): `screen.width` e `screen.height`.
+- `dpr` (número, 0 a 16): `devicePixelRatio`.
+- `idioma` (texto, até 16): `navigator.language`.
+- `conexao` (objeto ou `null`): `navigator.connection`, quando existe. `tipo` (texto, até 16),
+  `downlinkMbps` (0 a 100.000) e `rttMs` (0 a 3.600.000).
+
+Regras do servidor (`StudentMetricsBook.validarAmbiente`):
+- Todos os campos são opcionais: ausente ou `null` quer dizer "desconhecido".
+- Uma chave desconhecida, no payload ou em `conexao`, invalida a mensagem inteira.
+- Texto com caractere de controle, de formatação ou separador de linha invalida a mensagem;
+  texto longo é cortado no limite.
+- Número pode vir como número ou como texto numérico; fora da faixa, é trazido para o limite;
+  infinito ou não numérico invalida a mensagem. Booleano não vale como número.
+- Só o primeiro `ENV` válido de cada conexão conta; os seguintes são ignorados.
+- Aceito, o `userAgent` substitui o do cabeçalho do handshake (é o que a lista de presença mostra
+  como navegador), e a linha `entrada` do arquivo da sessão é escrita na hora. Sem `ENV` em
+  0,75 s depois do `IDENTIFY`, a `entrada` sai com o `User-Agent` do handshake.
+
+**`EVENT`.** Algo que aconteceu no navegador e que o servidor não vê.
+```json
+{ "type": "EVENT", "payload": { "tipo": "rota", "dados": { "de": "inicio", "para": "H.264", "motivo": "escolha inicial" } } }
+```
+- `tipo` (texto): um de `rota`, `video_reconexao`, `quota`, `seek` e `ws_reconexao`.
+- `dados` (objeto plano, opcional): detalhes do evento. O que o navegador manda hoje:
+
+| `tipo` | `dados` | Quando |
+| :--- | :--- | :--- |
+| `rota` | `de`, `para` (`inicio`, `H.264`, `MJPEG`), `motivo` | O vídeo troca de rota, ou na escolha inicial |
+| `video_reconexao` | `tentativa` (número), `motivo` | O player de H.264 reconecta o `/stream.mp4` |
+| `quota` | `acao` | O buffer do navegador encheu (`QuotaExceededError`) |
+| `seek` | `motivo` (`atraso`, `antes do buffer`, `buraco`), `saltoS` (número) | O player pula para perto do ao vivo |
+| `ws_reconexao` | `atrasoMs`, `codigo`, `tentativas` (números) | O WebSocket volta depois de uma queda |
+
+Regras do servidor (`StudentMetricsBook.validarEvento` e `registrarEvento`):
+- O payload só pode ter `tipo` e `dados`; `tipo` fora da lista invalida a mensagem.
+- `dados` ausente ou `null` vira `{}`. Com até 6 chaves, cada uma com 1 a 24 caracteres ASCII
+  (letra, número ou `_`). Cada valor é texto (sem caractere de controle, cortado em 80), número
+  finito ou booleano. Qualquer outra coisa invalida a mensagem inteira.
+- No máximo 5 eventos por conexão numa janela de 1 s, que começa no primeiro evento aceito; o
+  resto é ignorado. O navegador aplica o mesmo limite antes de mandar.
+- Aceito, o servidor acrescenta o `nome` do `IDENTIFY` e grava uma linha do `tipo` no arquivo da
+  sessão. Texto de chat nunca vai em `EVENT`.
+
+#### 3.18. Vídeo (`GET /stream.mp4` e `GET /stream`)
+Rotas HTTP comuns, na mesma porta do WebSocket. Nenhuma exige `IDENTIFY`. O servidor escolhe a
+rota pela linha de requisição: método exatamente `GET` e caminho exato, sem a query string
+(`GET /stream?t=1` também vale; `HEAD /stream` ou `/stream/` caem no servidor de arquivos
+estáticos). As duas respondem `200 OK` com `Cache-Control: no-cache, no-store, must-revalidate`,
+`Pragma: no-cache` e `Connection: close`, e seguem abertas, mandando vídeo, até o navegador
+fechar ou o servidor parar. Sem transmissão, a resposta fica aberta e não manda nada.
+
+**`GET /stream.mp4` (H.264 em fMP4, rota principal, ADR-004).** `Content-Type: video/mp4`. O corpo
+é um fMP4 contínuo, sem `Content-Length`: primeiro o segmento de inicialização (`ftyp` + `moov`),
+depois os fragmentos (`moof` + `mdat`), sempre começando por um quadro-chave.
+- Cada conexão nova pede um quadro-chave ao codificador. Os pedidos são agrupados em no máximo
+  um por segundo; um pedido dentro da janela é adiado, não perdido.
+- Cada conexão tem sua fila e recebe todos os fragmentos em ordem; o próximo só sai quando o
+  anterior foi entregue. Se a fila passa de ~1 MB ou de ~1 s, os fragmentos pendentes são
+  descartados e a conexão volta a receber a partir do próximo quadro-chave (o segmento de
+  inicialização ainda não enviado é mantido).
+- No máximo 4 conexões por IP e 120 no total. Acima disso, a conexão é fechada sem resposta HTTP.
+- Quando a transmissão para (ou o servidor para), todas as conexões caem e o segmento de
+  inicialização é esquecido (`encerrarTransmissao`).
+
+**`GET /stream` (MJPEG, reserva, ADR-001 e ADR-009).**
+`Content-Type: multipart/x-mixed-replace; boundary=frame`. Cada quadro é uma parte:
+```
+--frame\r\n
+Content-Type: image/jpeg\r\n
+Content-Length: <bytes do JPEG>\r\n
+\r\n
+<JPEG>\r\n
+```
+- Sempre o quadro mais recente: quem não acompanha pula quadros. O próximo só sai quando o
+  anterior foi entregue.
+- Com a imagem parada (ou a transmissão pausada), o último quadro é repetido **uma vez** depois
+  de 0,15 s (o Safari só desenha uma parte quando a seguinte começa) e depois nada mais é enviado.
+- Quando a transmissão para, o último quadro é esquecido; as conexões abertas continuam, sem
+  receber nada, até a próxima transmissão.
+- Não há limite de conexões nesta rota.
+
+#### 3.19. Dúvidas encontradas no código (protocolo)
+Pontos em que o comportamento acima é o que o código Swift faz hoje, mas que talvez não seja o
+pretendido. O port de Windows segue o Mac até alguém decidir; cada item mudado entra aqui antes.
+
+1. **O WebSocket aceita qualquer caminho.** O servidor faz o handshake em qualquer requisição com
+   `Upgrade: websocket` (`NetworkListenerService.pedeWebSocket`), não só em `/ws`. A página usa
+   `/ws`. O port deve aceitar só `/ws`, ou qualquer caminho, como o Mac?
+2. **`GAME_*` e `UPLOAD_REQUEST` dividem o mesmo limite** (`permitirJogada`: 30 a cada 10 s por
+   conexão). Jogar muito pode fazer um pedido de envio ser ignorado. Era a intenção?
+3. **Limites por conexão e por IP.** `GAME_*` e `UPLOAD_REQUEST` contam por conexão (reconectar
+   zera a conta); `POLL_VOTE` conta por IP. É a diferença pretendida?
+4. **Pedido de envio ignorado em silêncio.** Nos casos da seção 3.16 (sem `IDENTIFY`, limite,
+   nome com mais de 512 caracteres, `size` inválido) a página só desiste depois de 10 s. Um
+   `UPLOAD_REJECTED` seria mais claro.
+5. **Bilhete de envio solto.** O bilhete não está preso à conexão nem ao IP de quem pediu, e é
+   gasto até num `POST` recusado (403/400). Quem souber o bilhete envia no lugar do participante.
+6. **`jaEnviando` é por conexão**, não por pessoa: com duas abas, a mesma pessoa tem dois envios
+   ao mesmo tempo.
+7. **Aposta fora das fichas.** `GAME_BET` aceita qualquer múltiplo de 10 até o saldo (30, 70…),
+   não só os valores de `fichas`.
+8. **Recusa sem `GAME_STATE`.** Uma jogada barrada no servidor WebSocket (limite, `amount` fora de
+   0…1.000.000, `action` desconhecida) não devolve estado; uma recusada pelo `JogoManagerService`
+   devolve. A tela só fica certa no segundo caso.
+9. **Estado `saiu` sem uso.** `Assento.Estado.saiu` existe, e o `resolver` e a tela do anfitrião
+   o tratam, mas nada atribui esse estado: quem sai durante a vez fica `parou` (e a mão enfrenta
+   a banca). O valor pode aparecer em `GAME_STATE.mesa.assentos[].estado`?
+10. **`STREAM_ENDED.reason` com título de janela.** Quando a captura cai, o motivo vai à turma como
+    foi mostrado ao anfitrião, e o próprio código evita gravá-lo no arquivo da sessão porque ele
+    pode citar o título de uma janela. Mandá-lo aos participantes é intencional?
+11. **Booleano em `EVENT.dados`.** O servidor aceita, mas o navegador (`limparDados`) só manda
+    texto e número.
+12. **`/stream` sem limite de conexões**, ao contrário de `/stream.mp4` (4 por IP, 120 no total).
+13. **Chat antes do `IDENTIFY`.** `CHAT_SEND` não exige `IDENTIFY` aceito: sem ele, a mensagem
+    chega ao anfitrião assinada com o nome provisório da conexão (`Aluno-` mais os 4 últimos
+    caracteres do IP, `fallbackName`). `PRESENCE` também é aceito antes do `IDENTIFY`. A página só
+    libera o chat depois da entrada, mas um cliente adulterado não precisa. É a intenção?
+
+**Regra para o port:** todo limite em "caracteres" do Swift (`String.count`) conta grafemas (o
+que a pessoa vê como uma letra), não unidades UTF-16 nem bytes: nome de 2 a 40, chat até 1000,
+nome de arquivo até 512 no pedido e 120 depois da limpeza, ids de enquete até 64, chaves de
+`EVENT` até 24. Em C#, `string.Length` conta unidades UTF-16 e daria outro resultado com emoji;
+use `StringInfo.LengthInTextElements`.
 
 ---
 
