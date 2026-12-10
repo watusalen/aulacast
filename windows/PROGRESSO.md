@@ -19,7 +19,7 @@ O app WinUI (`windows/src/AulaCast.App`) só compila no Windows: conferir pelo C
 | 2. Núcleo | Em andamento |
 | 3. Servidor | A fazer |
 | 4. Vídeo e rede no Windows | A fazer |
-| 5. App (telas, MSIX) | A fazer |
+| 5. App (telas, MSIX) | Esqueleto no CI: compila, abre, salva captura e gera MSIX sem assinatura |
 
 ## Paridade com o Mac
 | Item | Núcleo | Windows | Observação |
@@ -45,9 +45,16 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 | Origem | Verificações no Swift | Portadas | Observação |
 | :--- | ---: | ---: | :--- |
 | VinteEUm (JogoTests, parte de cartas) | — | 20 | Fase 0 |
+| Seção 1 ClientManagerService | 21 | 14 | o resto passa pelo MainViewModel (orquestração) |
+| Seção 2 ChatManagerService | 6 | 6 | |
+| Seção 28 mão levantada (domínio) | 12 | 12 | E2E na fase 3 |
+| Seção 29 mensagem fixada (domínio) | 4 | 4 | E2E na fase 3 |
+| ConexoesPorPessoa: navegador | 11 | 11 | |
 
 ## Decisões
 1. Uma branch só (`port-windows`), PR rascunho, sem merge (pedido do titular para esta tarefa).
+2. Ícones pelo código do glifo (`M3Icone.codigos` do Mac), não por ligadura: a fonte recortada não traz as ligaduras e o Mac também usa os códigos.
+3. Grafemas contados com `StringInfo` (`Texto.Comprimento`), como `String.count` do Swift (docs/04, 3.19).
 
 ## Bloqueios
 Nenhum por enquanto.
