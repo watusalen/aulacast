@@ -189,6 +189,8 @@ internal static class Capturas
             var painel = janela.Painel!;
             painel.RequestedTheme = escuro ? ElementTheme.Dark : ElementTheme.Light;
             await preparar(vm, cap, painel);
+            // O painel lateral é montado de novo com os dados da cena (ex.: a enquete aberta no detalhe).
+            painel.CriarPainel = painel.CriarPainel;
             await Task.Delay(500);
             painel.AtualizarTudo();
             await Task.Delay(700);

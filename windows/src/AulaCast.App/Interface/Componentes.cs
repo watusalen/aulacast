@@ -273,6 +273,7 @@ public class Clicavel : Grid
         Children.Add(conteudo);
         Children.Add(veu);
         Background = M3.Transparente;
+        CornerRadius = canto;
         IsTabStop = true;
         UseSystemFocusVisuals = true;
         RenderTransform = escala;
