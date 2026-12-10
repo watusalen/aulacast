@@ -24,6 +24,8 @@ O **anfitrião** transmite a própria tela num Mac, e os **participantes** assis
         Bonjour (_aulacast._tcp) e aulacast.local na rede local
 ```
 
+O servidor, o Bonjour e o nome `aulacast.local` sobem assim que o app abre: quem entra antes da transmissão fica numa sala de espera ("A transmissão vai começar em breve") e a tela aparece quando o anfitrião começa (ADR-010).
+
 - **Anfitrião:** app nativo macOS em Swift/SwiftUI, no estilo Material 3 Expressive.
 - **Participantes:** página web servida pelo próprio Mac. Basta digitar `aulacast.local:8080` no
   navegador (o `http://` é opcional). Para quem não resolve `.local`, o botão "Copiar link" do app
@@ -38,7 +40,9 @@ O **anfitrião** transmite a própria tela num Mac, e os **participantes** assis
 **Transmissão**
 - Monitor inteiro ou uma janela, **trocável durante a transmissão**, sem derrubar ninguém
 - **Ocultar apps**: com o monitor como fonte, o botão direito num app o tira da transmissão (mesmo em
-  tela cheia). A escolha é lembrada; o selo de olho cortado no cartão mostra o que está oculto
+  tela cheia). A escolha é lembrada; o selo de olho cortado no cartão mostra o que está oculto.
+  O **próprio AulaCast** também fica oculto por padrão, e uma chave no painel de fontes ("Mostrar o
+  AulaCast na transmissão") o libera, como um app normal (o painel mostra as conversas)
 - Qualidade ajustável ao vivo: 720p ou 1080p, 15, 30 ou 45 fps (padrão: 720p e 15 fps)
 - Pausar sem encerrar; se a janela transmitida some, a transmissão pausa sozinha
 - Encerrar mostra a transmissão parada na hora; a limpeza acontece em seguida
@@ -52,6 +56,7 @@ O **anfitrião** transmite a própria tela num Mac, e os **participantes** assis
 - **Lista de presença** em CSV ao encerrar (veja "Dados e privacidade")
 - **Chat** reservado entre cada participante e o anfitrião (opcional: visível a todos), com links
   clicáveis e uma **mensagem fixada**
+- **Enquete**: o anfitrião pergunta (escolha única ou múltipla, anônima ou nominal) e vê as barras ao vivo; cada participante vota uma vez; um CSV sai ao encerrar (ADR-011)
 - **Levantar a mão**: o anfitrião vê quem levantou primeiro e abaixa com um clique
 - **Compartilhar arquivos**: o anfitrião escolhe ou arrasta, e os participantes baixam pelo mesmo
   link da transmissão, sem internet
@@ -160,13 +165,13 @@ Tudo fica no Mac do anfitrião; o app não envia nada para a internet nem para o
 Duas suítes, sem dependências externas:
 
 ```bash
-# Swift, modo core (padrão): só lógica pura, sem rede real nem codificador de hardware (298 testes)
+# Swift, modo core (padrão): só lógica pura, sem rede real nem codificador de hardware (381 testes)
 cd src
 swift run AulaCastTestRunner
 # Swift, tudo: inclui portas reais, WebSocket ponta a ponta e H.264 de hardware (demora e custa mais)
 swift run AulaCastTestRunner --tudo
 
-# Cliente web (237 testes)
+# Cliente web (240 testes)
 cd src/web-assets
 node --test "tests/*.test.js"
 ```

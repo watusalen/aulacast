@@ -54,3 +54,15 @@ public extension CaptureLifecycleObserverProtocol {
     func captureSourceDidDisappear(sourceName: String) {}
     func captureSourceIsAvailableAgain() {}
 }
+/// Interface segregada para os votos das enquetes (ISP, ADR-011). O servidor já conferiu o formato,
+/// a identificação e a frequência; as regras (enquete aberta, opções válidas) são do `EnqueteManagerService`.
+public protocol PollObserverProtocol: AnyObject {
+    func didReceivePollVote(clientId: String, pollId: String, options: [String])
+}
+
+/// Interface segregada para as jogadas do 21 (ISP, ADR-013). O servidor já conferiu o formato, a identificação
+/// e a frequência; as regras (mesa, vez, saldo) são do `JogoManagerService`.
+public protocol GameObserverProtocol: AnyObject {
+    /// `type` é `GAME_JOIN`, `GAME_LEAVE`, `GAME_BET` (`amount`) ou `GAME_ACTION` (`action`: hit/stand/double).
+    func didReceiveGameMessage(clientId: String, type: String, amount: Int?, action: String?)
+}

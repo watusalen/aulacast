@@ -185,6 +185,8 @@ public final class AttendanceLedger {
     private var pessoas: [ObjectIdentifier: Pessoa] = [:]
     /// Id estável -> pessoa. Ids de pessoas fundidas continuam apontando para quem ficou.
     private var porId: [String: Pessoa] = [:]
+    /// Pessoa fundida -> pessoa que ficou, para quem guardou o id antigo (as enquetes) o reatar.
+    private var fusoes: [String: String] = [:]
 
     public init(clock: @escaping () -> Date = Date.init) {
         agoraDoSistema = clock
@@ -200,19 +202,27 @@ public final class AttendanceLedger {
     }
 
     /// Nova aula: zera os números, mantém quem está conectado e esquece quem saiu.
-    public func reset(at: Date? = nil) {
+    /// `preservando`: ids de pessoas que ficam mesmo desconectadas, com id e registro de conexões
+    /// (uma enquete aberta atravessa o início da transmissão e precisa reconhecer quem votou e saiu).
+    public func reset(at: Date? = nil, preservando: Set<String> = []) {
         lock.lock(); defer { lock.unlock() }
         acumulado = 0
-        ultimoInstante = at ?? agoraDoSistema()
-        pessoas = pessoas.filter { $0.value.conexoes > 0 }
+        let instante = at ?? agoraDoSistema()
+        ultimoInstante = instante
+        pessoas = pessoas.filter { $0.value.conexoes > 0 || preservando.contains($0.value.id) }
         porIP = porIP.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porNome = porNome.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porId = porId.filter { pessoas[ObjectIdentifier($0.value)] != nil }
+        fusoes = fusoes.filter { preservando.contains($0.value) }
         for pessoa in pessoas.values {
-            pessoa.registros.removeAll { !$0.ativa }
+            if !preservando.contains(pessoa.id) { pessoa.registros.removeAll { !$0.ativa } }
             pessoa.naAula = 0; pessoa.aVista = 0; pessoa.saidas = 0
             pessoa.maior = 0; pessoa.trecho = 0; pessoa.desconexoes = 0
             pessoa.relogio = 0
+            // Quem ficou conectado "entra" na aula nova agora: a conexão (WebSocket) sobrevive à
+            // transmissão anterior, mas o CSV da aula nova não pode mostrar a entrada de antes.
+            // Só a pessoa muda; `registros` (lista do perfil) guardam a hora real da conexão.
+            pessoa.entrouAs = max(pessoa.entrouAs, instante)
             pessoa.ips = pessoa.ips.filter { porIP[$0] === pessoa }
             pessoa.chaves = pessoa.chaves.filter { porNome[$0] === pessoa }
         }
@@ -312,6 +322,14 @@ public final class AttendanceLedger {
     public func pessoaId(clientId: String) -> String? {
         lock.lock(); defer { lock.unlock() }
         return conexoes[clientId]?.pessoa.id
+    }
+
+    /// O id que vale hoje para `id`: segue as fusões (A virou B, B virou C). Sem fusão, devolve o próprio `id`.
+    public func idAtual(_ id: String) -> String {
+        lock.lock(); defer { lock.unlock() }
+        var atual = id
+        while let proximo = fusoes[atual], proximo != atual { atual = proximo }
+        return atual
     }
 
     /// Busca em TODOS os nomes que alguém usou na aula, sem diferenciar caixa, acento nem espaços.
@@ -418,6 +436,7 @@ public final class AttendanceLedger {
         for n in origem.nomes { destino.registrarNome(n.nome, chave: n.chave, em: n.primeiraVez, viaIP: n.viaIP, ultima: n.ultimaVez) }
         if let saida = origem.ultimaSaida { destino.ultimaSaida = max(destino.ultimaSaida ?? saida, saida) }
         for (id, p) in porId where p === origem { porId[id] = destino }
+        fusoes[origem.id] = destino.id
         pessoas[ObjectIdentifier(origem)] = nil
         return destino
     }

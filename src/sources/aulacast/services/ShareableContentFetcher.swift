@@ -19,7 +19,9 @@ public final class ShareableContentFetcher {
 
     public init() {}
 
-    public func fetchSources() async throws -> [DisplaySource] {
+    /// `incluirOAulaCast`: com a opção de mostrar o AulaCast ligada, a janela do próprio app
+    /// também pode ser escolhida como fonte, como a de qualquer outro aplicativo.
+    public func fetchSources(incluirOAulaCast: Bool = false) async throws -> [DisplaySource] {
         // `onScreenWindowsOnly: false` de propósito: com `true`, o ScreenCaptureKit omite
         // janelas que estão em outra Área de Trabalho (Space) ou minimizadas. Manter o editor
         // num desktop e o navegador em outro é o arranjo normal de quem dá aula, e a janela
@@ -42,7 +44,11 @@ public final class ShareableContentFetcher {
             // O transmissor não se transmite. A comparação é pelo id do processo, e não
             // pelo bundle: rodando via `swift run` o bundle identifier é nulo, e a própria
             // janela do AulaCast acabava aparecendo como fonte para transmitir.
-            guard window.owningApplication?.processID != processoAtual else { continue }
+            if window.owningApplication?.processID == processoAtual {
+                guard incluirOAulaCast else { continue }
+                windows.append(DisplaySource(scWindow: window))
+                continue
+            }
 
             guard let bundleID = window.owningApplication?.bundleIdentifier,
                   !Self.excludedBundleIdentifiers.contains(bundleID),

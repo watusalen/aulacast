@@ -22,6 +22,8 @@ function criarElemento(tag = 'div') {
     listeners: {},
     classes: new Set(),
     attrs: {},
+    style: {},
+    checked: false,
     scrollTop: 0,
     scrollHeight: 100,
     clientHeight: 0,
@@ -54,7 +56,7 @@ const nomes = [
   'disconnectedState', 'pausedOverlay', 'fullscreenBtn', 'sidebar', 'sidebarBackdrop',
   'sidebarCloseBtn', 'panelTitle', 'app', 'studentBadge', 'retryConnectionBtn',
   'chatToggleBtn', 'filesToggleBtn', 'chatBadge', 'filesBadge', 'chatArea', 'filesArea',
-  'filesList', 'filesEmpty',
+  'filesList', 'filesEmpty', 'pollArea', 'pollToggleBtn', 'pollBadge',
   'chatForm', 'chatMessageInput', 'chatMessages', 'chatSendBtn', 'raiseHandBtn',
   'chatVisibilityText', 'chatPinned', 'chatPinnedText', 'chatPinnedMore',
   'entryGate', 'entryForm', 'entryName', 'entryError', 'entrySubmit'
@@ -133,7 +135,35 @@ test('STREAM_STARTED devolve o vídeo a quem já estava conectado', () => {
   app.handleServerMessage({ type: 'STREAM_STARTED' });
 
   assert.strictEqual(vigia.chamadas.at(-1), 'start', 'o vídeo volta a ser pedido');
-  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Aguardando o anfitrião');
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'A transmissão vai começar em breve');
+});
+
+test('Sala de espera: CONNECTED idle mostra "A transmissão vai começar em breve" e não pede vídeo', () => {
+  const { app, vigia } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
+
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'A transmissão vai começar em breve');
+  assert.notStrictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Transmissão encerrada');
+  assert.ok(!vigia.chamadas.includes('start'), 'nenhum pedido de vídeo em nenhum momento');
+  assert.strictEqual(vigia.chamadas.at(-1), 'stop', 'nenhum pedido de vídeo');
+  assert.strictEqual(app.estadoDaTransmissao, 'idle', 'as métricas (só com "live") não correm');
+});
+
+test('Sala de espera: STREAM_STARTED depois do idle liga o vídeo', () => {
+  const { app, vigia } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
+  app.handleServerMessage({ type: 'STREAM_STARTED' });
+
+  assert.strictEqual(vigia.chamadas.at(-1), 'start');
+  assert.strictEqual(app.estadoDaTransmissao, 'live');
+});
+
+test('Sala de espera: STREAM_ENDED depois do idle ainda mostra a tela de encerrada', () => {
+  const { app } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { stream: 'idle' } });
+  app.handleServerMessage({ type: 'STREAM_ENDED', payload: { reason: '' } });
+
+  assert.strictEqual(elementos.placeholder.querySelector('.placeholder-title').textContent, 'Transmissão encerrada');
 });
 
 test('CONNECTED sem payload não derruba o cliente', () => {
@@ -379,4 +409,64 @@ test('CONNECTED com debugConsole:"true": o debug nasce (só console) e explica a
   } finally {
     app.debug?.desativar();
   }
+});
+
+const enquete = (extra = {}) => ({
+  id: 'p1', question: 'Qual linguagem?', options: [{ id: 'o0', text: 'Swift' }, { id: 'o1', text: 'JS' }],
+  multiple: false, anonymous: false, ...extra
+});
+
+test('POLL_OPENED: badge no botão, cartão "Nova enquete" no chat e "Ver enquete" abre o painel', () => {
+  const { app } = novoApp();
+  elementos.chatMessages.filhos.length = 0;
+  app.handleServerMessage({ type: 'POLL_OPENED', payload: enquete() });
+  assert.strictEqual(elementos.pollBadge.textContent, '1');
+  assert.strictEqual(elementos.pollBadge.hidden, false);
+  const cartao = elementos.chatMessages.filhos.at(-1);
+  assert.strictEqual(cartao.className, 'chat-enquete');
+  assert.strictEqual(cartao.filhos[0].textContent, 'Nova enquete: Qual linguagem?');
+  cartao.filhos[1].dispatch('click');
+  assert.strictEqual(app.ui.area, 'enquete');
+  assert.strictEqual(elementos.pollArea.hidden, false);
+  assert.strictEqual(elementos.pollBadge.hidden, true, 'abrir o painel zera o contador');
+});
+
+test('Votar manda POLL_VOTE; POLL_RESULT e POLL_CLOSED chegam ao painel', () => {
+  const { app, enviadas } = novoApp();
+  app.handleServerMessage({ type: 'POLL_OPENED', payload: enquete() });
+  app.enquete.marcar('o1');
+  app.enquete.enviarVoto();
+  assert.deepStrictEqual(enviadas.at(-1), { type: 'POLL_VOTE', payload: { id: 'p1', options: ['o1'] } });
+  app.handleServerMessage({ type: 'POLL_RESULT', payload: { id: 'p1', totals: { o0: 0, o1: 1 }, voters: 1 } });
+  assert.deepStrictEqual(app.enquete.enquete.meu, ['o1'], 'o voto é o que este navegador enviou, não algo do servidor');
+  app.handleServerMessage({ type: 'POLL_CLOSED', payload: { id: 'p1', totals: { o0: 0, o1: 1 }, voters: 1 } });
+  assert.strictEqual(app.enquete.enquete.aberta, false);
+});
+
+// CONTRATO com o Swift: mesmos literais de testesEnquete() em EnqueteTests.swift ("Contrato do fio").
+const FIO_CONNECTED_ENCERRADA = '{"id":"p1","question":"Qual?","options":[{"id":"o0","text":"Swift"},{"id":"o1","text":"JS"}],"multiple":false,"anonymous":true,"state":"closed","totals":{"o0":0,"o1":1},"voters":1}';
+const FIO_CONNECTED_ABERTA = '{"id":"p1","question":"Qual?","options":[{"id":"o0","text":"Swift"},{"id":"o1","text":"JS"}],"multiple":false,"anonymous":true,"state":"open"}';
+const FIO_POLL_OPENED = '{"type":"POLL_OPENED","payload":{"id":"p1","question":"Qual?","options":[{"id":"o0","text":"Swift"},{"id":"o1","text":"JS"}],"multiple":false,"anonymous":true}}';
+
+test('Contrato do fio: CONNECTED com state open/closed e POLL_OPENED do Swift chegam ao painel', () => {
+  const { app } = novoApp();
+  app.handleServerMessage({ type: 'CONNECTED', payload: { poll: JSON.parse(FIO_CONNECTED_ABERTA) } });
+  assert.strictEqual(app.enquete.enquete.aberta, true);
+  app.handleServerMessage({ type: 'CONNECTED', payload: { poll: JSON.parse(FIO_CONNECTED_ENCERRADA) } });
+  assert.strictEqual(app.enquete.enquete.aberta, false);
+  assert.strictEqual(app.enquete.enquete.votantes, 1);
+  app.handleServerMessage(JSON.parse(FIO_POLL_OPENED));
+  assert.strictEqual(app.enquete.enquete.aberta, true);
+});
+
+test('CONNECTED com poll: o painel mostra a enquete sem contar como novidade', () => {
+  const { app } = novoApp();
+  elementos.pollBadge.hidden = true;
+  const antes = elementos.chatMessages.filhos.length;
+  app.handleServerMessage({ type: 'CONNECTED', payload: { poll: { ...enquete(), state: 'open' } } });
+  assert.strictEqual(app.enquete.enquete.id, 'p1');
+  assert.strictEqual(elementos.chatMessages.filhos.length, antes, 'sem cartão no chat');
+  assert.strictEqual(elementos.pollBadge.hidden, true);
+  app.handleServerMessage({ type: 'CONNECTED', payload: {} });
+  assert.strictEqual(app.enquete.enquete, null, 'CONNECTED sem poll limpa a enquete');
 });

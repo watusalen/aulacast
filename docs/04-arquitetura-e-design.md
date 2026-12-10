@@ -41,6 +41,7 @@ flowchart TB
 - **Implementação:** Utiliza `SCStream` e `SCStreamOutput`. Envia amostras de vídeo (`CMSampleBuffer`) para o codificador.
 - **Parâmetros:** formato `32BGRA`, `queueDepth = 5` (`ScreenCaptureService.swift:228`), padrão **720p e 15 fps** (opções de fps 15/30/45 e resolução 720p ou 1080p, que o professor muda na hora, com efeito imediato), na proporção da fonte e sem ampliar. O padrão é baixo para poupar banda da turma (RNF-10).
 - **Ocultar apps (RF-19):** o menu de botão direito aparece nos cartões de janela (`SourcePickerView`) e marca o app inteiro (`hiddenBundleIDs`). A marcação só tem efeito quando o monitor é a fonte: `filtroDeMonitor` exclui esses apps da captura, mesmo em tela cheia. A escolha é guardada entre execuções por `HiddenAppsStore` (UserDefaults, chave `aulacast.appsOcultos.v1`, JSON de bundle ID + nome), carregada no `init` do serviço e gravada a cada mudança; o cartão de um app oculto mostra o selo de olho cortado (não há lista de apps lembrados na interface). `filtroDeMonitor` usa uma fotografia dos apps em execução; por isso, durante a captura de monitor, o serviço observa `NSWorkspace.didLaunchApplicationNotification` e, se abrir um app oculto (`deveRefazerFiltro`), refaz o filtro após ~150 ms e ~600 ms (a lista do ScreenCaptureKit pode atrasar). Limite: o app pode aparecer por uma fração de segundo até o filtro ser refeito.
+- **AulaCast oculto ou visível:** por padrão a janela do próprio app sai da captura do monitor e nunca aparece como fonte (o painel mostra as conversas reservadas e a lista). A chave "Mostrar o AulaCast na transmissão" (`ScreenCaptureService.mostrarOAulaCast`, `UserDefaults` `aulacast.mostrarOAulaCast.v1`) o libera: ele entra na captura do monitor e pode ser escolhido como janela; vale ao vivo e é lembrada. A decisão de quem sai é `ScreenCaptureService.deveExcluirDaCaptura`.
 
 #### 2.2. `MJPEGFrameEncoder` (`CoreImage`)
 - **Responsabilidade:** Converter `CMSampleBuffer` em quadros JPEG.
@@ -67,7 +68,7 @@ flowchart TB
 
 #### 2.5. `BonjourAdvertiserService` e `MDNSHostnameService`
 - **Responsabilidade:** Anunciar o serviço `_aulacast._tcp` usando `NWListener.service` no **próprio listener do servidor**, na porta fixa 8080. Antes o anúncio saía de um segundo listener, em porta sorteada a cada execução: quem achava a sala pelo Bonjour recebia uma porta que recusava conexão, e a porta mudava de aula para aula (ruim para liberar o app no firewall). Um nome repetido na rede é renomeado pelo sistema ("AulaCast (2)") sem derrubar o servidor.
-- **Nome `aulacast.local`:** `MDNSHostnameService` registra o nome por mDNS e o painel passa a mostrar `aulacast.local:8080` com a sessão aberta (`MainViewModel.swift:14-30`); antes disso mostra o IP. Redirecionar a porta 80 para esconder o `:8080` foi tentado e revertido (commit `0d38433`; `MainViewModel.swift:21-24`). Ver ADR-002.
+- **Nome `aulacast.local`:** `MDNSHostnameService` registra o nome por mDNS e o painel passa a mostrar `aulacast.local:8080` com a sala aberta (servidor, Bonjour e nome sobem na abertura do app e seguem no ar entre transmissões, ADR-010) (`MainViewModel.swift:14-30`); antes disso mostra o IP. Redirecionar a porta 80 para esconder o `:8080` foi tentado e revertido (commit `0d38433`; `MainViewModel.swift:21-24`). Ver ADR-002.
 - **Duas transmissões na rede:** o registro é único e o sistema avisa o conflito (`NameConflict`); `MDNSHostnameService` tenta `aulacast-2.local`, `-3` etc. (`proximoPasso`, até `maxAttempts` = 20). O nome só é divulgado depois de confirmado e é retirado ao se perder (conflito tardio, queda do `mDNSResponder`, troca de IP: `MainViewModel.updateServerURL`); sem nome confirmado ou sem rede (loopback), o painel mostra o IP. O `MainViewModel` recebe o serviço pelo protocolo `HostnameAdvertisingProtocol`, o que permite testá-lo com um dublê.
 
 #### 2.6. Serviços de apoio
@@ -237,7 +238,7 @@ Cada 2 s o navegador manda a própria medição; o servidor (só de aluno já id
   "rows": [ { "nome": "Ana", "rota": "H.264", "fps": 29.5, "mbps": 2.25, "dropped": 2, "lagMs": 150, "reportadoHa": 1.2 } ] } }
 ```
 Validação: chaves conhecidas, `rota` em {`H.264`,`MJPEG`}, números finitos limitados (fps 0-240, mbps 0-1000, dropped >= 0, lagMs 0-3600000), 1 mensagem aceita por segundo por cliente, até 100 linhas; a linha some na desconexão. Na rota MJPEG o navegador não mede por quadro: manda só a rota e os números vão `null`.
-**Arquivo da sessão** (permanente): `~/Documents/AulaCast/Metricas/sessao-AAAAMMDD-HHmmss.jsonl` (`PastasDoApp.metricas`), um único arquivo **autoexplicativo** para uma IA plotar. Toda linha tem `tipo`, `tSeg` (segundos desde o início) e `t` (ISO 8601). Teto de **64 MB** (a `legenda` não conta), com uma última linha `truncado`; o `fim` sempre sai. Algumas IAs recusam arquivos grandes: numa aula longa, mande um trecho.
+**Arquivo da sessão** (permanente): `~/Documents/AulaCast/Metricas/sessao-AAAAMMDD-HHmmss-mmm.jsonl` (`PastasDoApp.metricas`), um único arquivo **autoexplicativo** para uma IA plotar. Toda linha tem `tipo`, `tSeg` (segundos desde o início) e `t` (ISO 8601). Teto de **64 MB** (a `legenda` não conta), com uma última linha `truncado`; o `fim` sempre sai. Algumas IAs recusam arquivos grandes: numa aula longa, mande um trecho.
 - `legenda` (1ª linha): versão do esquema, dicionário de campos por tipo com unidades, 9 gráficos sugeridos (o 9º compara configurações) e um prompt pronto em português.
 - `inicio`: app e flag de debug, macOS, modelo do Mac (`sysctl hw.model`), núcleos, porta, IP e interfaces ativas, resolução, fps, taxa-alvo, **tipo** da fonte (monitor/janela, nunca títulos), limites do servidor e só a **quantidade** de apps ocultos.
 - `amostra` (a cada 2 s com aluno conectado): alunos, aVista, h264/mjpeg, telaFps, mediaFps, minFps, mbpsTotal, perdaEstimadaPct, estourosDeFila e pedidosDeQuadroChave (acumulados), bytesTotais, `cpuPct` e `memMB` do app (`getrusage` por intervalo; `phys_footprint`), pausada, `wifi` do Mac (`{rssi, ruido, taxaTxMbps, canal}` ou `null`).
@@ -252,6 +253,18 @@ Validação: chaves conhecidas, `rota` em {`H.264`,`MJPEG`}, números finitos li
 `METRICS_TABLE` também traz `estourosDeFila`, `pedidosDeQuadroChave` e `bytesTotais` (bytes entregues ao buffer do sistema, MJPEG + H.264).
 **`DEBUG_INFO` (trava `debugConsole`)**: logo depois do `CONNECTED`, uma vez por conexão, `{ versao, porta, ip, h264, h264TaxaMinBps, h264TaxaMaxBps, quadroChaveMaxSeg, maxMp4PorIp, maxMp4Total, filaMaxBytes, filaMaxMs, pedidoQuadroChaveMs }`. Fps/resolução da captura, taxa-alvo exata e nome mDNS não vão (vivem no `MainViewModel`; acoplar o servidor a eles não compensa).
 **Painel de depuração do aluno** (`debug-panel.js`): botão "Debug" e gaveta (folha inferior em tela estreita), criados só com `debugConsole: "true"`; abre expandido uma vez ao entrar. Traz a explicação de ponta a ponta e um log ao vivo (anel de 500 linhas, ms) de WebSocket, PING/PONG com RTT, tipos de mensagem do servidor (nunca o texto do chat), rota/codec/init segment, fragmentos, MSE, buffer, atraso, `playbackRate`, seeks e visibilidade, com "Copiar log" (fallback para http) e "Baixar .txt". Os módulos chamam `globalThis.AulaCastDebug?.log(...)`, que só existe com o painel.
+
+#### 3.14. Enquete (`POLL_*`, ADR-011)
+Só acréscimos; nenhuma mensagem, campo ou rota existente mudou.
+```json
+{ "type": "POLL_OPENED", "payload": { "id": "uuid", "question": "Qual linguagem?", "options": [ { "id": "o0", "text": "Swift" }, { "id": "o1", "text": "JS" } ], "multiple": false, "anonymous": false } }
+{ "type": "POLL_VOTE",   "payload": { "id": "uuid", "options": ["o0"] } }
+{ "type": "POLL_RESULT", "payload": { "id": "uuid", "totals": { "o0": 3, "o1": 1 }, "voters": 4 } }
+{ "type": "POLL_CLOSED", "payload": { "id": "uuid", "totals": { "o0": 3, "o1": 1 }, "voters": 4 } }
+```
+`POLL_RESULT` só vai a quem já votou (o próprio votante na hora; a turma no máximo 1 por segundo, com os últimos totais); `POLL_CLOSED`, a todos. `CONNECTED.poll` traz o retrato (`state: "open"|"closed"`, totais só se `closed`). **O servidor nunca envia o voto de ninguém (não há `mine`)**: o navegador guarda o seu e o reenvia como `POLL_VOTE` ao reconectar. `POLL_VOTE` substitui o voto. Servidor: exige nome validado, 10 votos/10 s por IP, ignora JSON torto, ids de até 64 caracteres e no máximo 6 opções; as regras (aberta, `id`, opções da enquete, única = 1, múltipla = 1..N) são do `EnqueteManagerService`. Nenhum voto de outra pessoa vai ao fio.
+
+**CSV** (`EnqueteCSV`, `~/Documents/AulaCast/Enquetes/enquetes-AAAA-MM-DD-HHmm.csv`): `;`, UTF-8 com BOM, CRLF. Cabeçalho `Enquete;Tipo;Votos anônimos;Opção;Votos;Percentual;Quem votou`; uma linha por opção; Tipo "Escolha única" ou "Múltipla escolha"; Votos anônimos "Sim"/"Não"; Percentual inteiro sobre quem votou (`40%`); "Quem votou" com os nomes separados por ` / ` (vazio nas anônimas).
 
 ---
 

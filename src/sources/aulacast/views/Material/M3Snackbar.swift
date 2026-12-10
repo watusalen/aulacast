@@ -31,6 +31,8 @@ struct M3Snackbar: View {
         ZStack(alignment: .bottom) {
             if let aviso = viewModel.avisoDaChamada {
                 balao(aviso)
+                    // Um aviso novo é uma view nova: o `onDisappear` do anterior sempre roda (devolve o cursor).
+                    .id("\(aviso.texto)|\(aviso.arquivo?.path ?? "")")
                     .onDisappear {
                         // Sumiu com o mouse em cima (clique ou fim do tempo): devolve o cursor.
                         if mouseSobre && aviso.arquivo != nil { NSCursor.pop() }

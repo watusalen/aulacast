@@ -111,7 +111,7 @@ public struct SourcePickerView<CaptureService: ScreenCaptureProtocol>: View {
             let provider = SourceThumbnailProvider()
             var imagens: [String: NSImage] = [:]
             for source in fontes {
-                if let image = provider.thumbnail(for: source) {
+                if let image = await provider.thumbnailAsync(for: source) {
                     imagens[source.id] = image
                 }
             }

@@ -43,6 +43,7 @@ public struct MainDashboardView: View {
                         clientManager: viewModel.clientManager,
                         captureService: resolvedCaptureService,
                         aba: aba.wrappedValue,
+                        irPara: { aba.wrappedValue = $0 },
                         fechar: { painelAberto = false }
                     )
                     .frame(width: 360)
@@ -55,13 +56,18 @@ public struct MainDashboardView: View {
 
             barraDeControles
         }
-        .frame(minWidth: painelAberto ? 1040 : 760, minHeight: 620)
+        // A barra de baixo precisa de ~870 pt: os controles do centro (~370), os quatro botões de
+        // painel da direita (~216 cada lado do centro precisa dessa folga) e o endereço à esquerda.
+        // Com menos, o último botão (Enquete) era cortado.
+        .frame(minWidth: painelAberto ? 1180 : 900, minHeight: 620)
         .background(M3.surfaceContainerLow)
         .ignoresSafeArea(.container, edges: .top)
         .overlay { StudentDetailOverlay(viewModel: viewModel) }
         .overlay { M3Snackbar(viewModel: viewModel) }
         .animation(M3.Mola.padrao, value: painelAberto)
         .animation(M3.Mola.padrao, value: abaSalva)
+        // Sala de espera: servidor e nome na rede sobem com o app, não com a transmissão.
+        .task { viewModel.abrirSala() }
         .task(id: chavePrevia) {
             await manterPreviaDaFonteAtualizada()
         }
@@ -85,6 +91,19 @@ public struct MainDashboardView: View {
     private var chatVisivel: Bool { painelAberto && aba.wrappedValue == .chat }
 
     private var naoLidas: Int { max(0, viewModel.studentMessagesReceived - mensagensVistas) }
+
+    /// Mãos levantadas (aviso de atenção) e enquete aberta: o que a grade mostra sem abrir.
+    private var avisosDasFerramentas: Int { maos + viewModel.enquetes.abertas.count }
+
+    /// O botão "Ferramentas": abre a lista; fechado se já estiver em qualquer ferramenta ou na lista.
+    private func alternarFerramentas() {
+        if painelAberto && aba.wrappedValue.pertenceAFerramentas {
+            painelAberto = false
+        } else {
+            aba.wrappedValue = .ferramentas
+            painelAberto = true
+        }
+    }
 
     /// Abre a área pedida; se ela já é a que está aberta, fecha o painel (como no Meet).
     private func alternarPainel(_ destino: AbaDoPainel) {
@@ -264,11 +283,12 @@ public struct MainDashboardView: View {
         }
     }
 
-    private enum EstadoDaAula { case aoVivo, pausada, interrompida, foraDoAr }
+    private enum EstadoDaAula { case aoVivo, pausada, interrompida, salaAberta, foraDoAr }
 
     private var estadoDaAula: EstadoDaAula {
         if viewModel.isStreaming { return viewModel.isPaused ? .pausada : .aoVivo }
-        return viewModel.isSessionOpen ? .interrompida : .foraDoAr
+        if viewModel.isSessionOpen { return .interrompida }
+        return viewModel.isRoomOpen ? .salaAberta : .foraDoAr
     }
 
     private func chipDeEstado(compacto: Bool) -> some View {
@@ -277,12 +297,15 @@ public struct MainDashboardView: View {
             case .aoVivo: return (M3.tertiaryContainer, M3.onTertiaryContainer, "Ao vivo")
             case .pausada: return (M3.warningContainer, M3.onWarningContainer, "Pausada")
             case .interrompida: return (M3.errorContainer, M3.onErrorContainer, "Interrompida")
+            case .salaAberta: return (M3.secondaryContainer, M3.onSecondaryContainer, "Sala aberta")
             case .foraDoAr: return (M3.surfaceContainerHighest, M3.onSurfaceVariant, "Fora do ar")
             }
         }()
         return HStack(spacing: 8) {
             if estadoDaAula == .aoVivo {
-                ACPulsingDot(color: M3.tertiary, size: 8)
+                // Core Animation, não `repeatForever` do SwiftUI: este redesenhava a tela inteira a cada quadro.
+                PontoAzul(cor: NSColor(M3.tertiary), pulsa: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                    .frame(width: 8, height: 8)
             } else {
                 Circle().fill(frente.opacity(0.7)).frame(width: 8, height: 8)
             }
@@ -359,16 +382,6 @@ public struct MainDashboardView: View {
             // Com mão levantada, o selo do botão troca o total de alunos pelo número de mãos,
             // em âmbar: é o que pede o professor agora. Sem mãos, volta a ser a contagem neutra.
             M3BotaoDeIcone(
-                icone: "group",
-                variante: .padrao,
-                selecionado: painelAberto && aba.wrappedValue == .alunos,
-                contador: maos > 0 ? maos : linhas.count,
-                contadorNeutro: maos == 0,
-                contadorDeAtencao: maos > 0,
-                ajuda: maos == 0 ? "Participantes" : maos == 1 ? "Participantes — 1 mão levantada" : "Participantes — \(maos) mãos levantadas"
-            ) { alternarPainel(.alunos) }
-
-            M3BotaoDeIcone(
                 icone: "chat",
                 variante: .padrao,
                 selecionado: chatVisivel,
@@ -376,14 +389,16 @@ public struct MainDashboardView: View {
                 ajuda: naoLidas > 0 ? "Chat — \(naoLidas == 1 ? "1 mensagem nova" : "\(naoLidas) mensagens novas")" : "Chat"
             ) { alternarPainel(.chat) }
 
+            // Participantes, Arquivos, Enquetes e Jogo ficam recolhidos aqui, como as "Ferramentas de reunião" do Meet.
             M3BotaoDeIcone(
-                icone: "attach_file",
+                icone: "apps",
                 variante: .padrao,
-                selecionado: painelAberto && aba.wrappedValue == .arquivos,
-                contador: viewModel.sharedFiles.count,
-                contadorNeutro: true,
-                ajuda: "Arquivos da transmissão"
-            ) { alternarPainel(.arquivos) }
+                selecionado: painelAberto && aba.wrappedValue.pertenceAFerramentas,
+                contador: avisosDasFerramentas > 0 ? avisosDasFerramentas : nil,
+                contadorNeutro: maos == 0,
+                contadorDeAtencao: maos > 0,
+                ajuda: "Ferramentas"
+            ) { alternarFerramentas() }
         }
         // ⌥⌘I, o atalho de "Mostrar Inspetor" dos apps da Apple, abre e fecha o painel.
         .background(
@@ -436,7 +451,7 @@ public struct MainDashboardView: View {
 
             // A captura é feita fora da MainActor para não travar a interface.
             let transporte = await Task.detached(priority: .utility) {
-                ImagemCapturada(imagem: provider.thumbnail(for: fonte))
+                ImagemCapturada(imagem: await provider.thumbnailAsync(for: fonte))
             }.value
 
             if Task.isCancelled { return }

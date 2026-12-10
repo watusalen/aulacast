@@ -45,22 +45,6 @@ public struct ChatPanelView: View {
             M3Divisor(recuo: 16)
                 .padding(.top, 6)
 
-            // Quem vê o quê, dito uma vez, como o aviso cinza no topo do chat do Meet.
-            HStack(alignment: .center, spacing: 10) {
-                M3Icone(nome: "info", tamanho: 18)
-                Text(viewModel.isStudentChatVisibleToClass
-                    ? "Suas mensagens vão para todos os participantes. As deles também."
-                    : "Suas mensagens vão para todos os participantes. As deles chegam só para você.")
-                    .m3(.bodySmall)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundColor(M3.onSurfaceVariant)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .m3Superficie(M3.surfaceContainer, canto: M3.Canto.medio)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-
             if let fixada = chatManager.pinnedMessage {
                 cartaoDaFixada(fixada)
                     .transition(.opacity.combined(with: .move(edge: .top)))

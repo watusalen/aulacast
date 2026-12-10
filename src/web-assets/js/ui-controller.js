@@ -12,12 +12,14 @@ const CHAVE_AREA = 'aulacast.areaDoPainel';
 const OCIOSIDADE_DOS_CONTROLES_MS = 2500;
 
 /** As áreas do painel: uma de cada vez, como no app do anfitrião. */
-const TITULOS = { chat: 'Chat', arquivos: 'Arquivos' };
+const TITULOS = { chat: 'Chat', arquivos: 'Arquivos', enquete: 'Enquete' };
+const AREAS = Object.keys(TITULOS);
 
 /** O que o chip da barra diz em cada estado. */
 const TEXTO_DO_ESTADO = {
   'ao-vivo': 'Ao vivo',
   pausada: 'Pausada',
+  aguardando: 'Aguardando',
   encerrada: 'Encerrada',
   conectando: 'Conectando…',
   reconectando: 'Reconectando…',
@@ -95,15 +97,18 @@ export class UIController {
 
     this.botoes = {
       chat: document.getElementById('chatToggleBtn'),
-      arquivos: document.getElementById('filesToggleBtn')
+      arquivos: document.getElementById('filesToggleBtn'),
+      enquete: document.getElementById('pollToggleBtn')
     };
     this.contadores = {
       chat: document.getElementById('chatBadge'),
-      arquivos: document.getElementById('filesBadge')
+      arquivos: document.getElementById('filesBadge'),
+      enquete: document.getElementById('pollBadge')
     };
     this.areas = {
       chat: document.getElementById('chatArea'),
-      arquivos: document.getElementById('filesArea')
+      arquivos: document.getElementById('filesArea'),
+      enquete: document.getElementById('pollArea')
     };
 
     /** Estado da conexão (WebSocket) e da transmissão (o que o anfitrião está fazendo). */
@@ -123,15 +128,15 @@ export class UIController {
       onEstado: (estado) => this.aoMudarEstadoDoVideo(estado)
     });
     // O `load` de um multipart dispara quando chega o primeiro quadro (Chrome e Safari):
-    // é a hora de trocar o "Aguardando o anfitrião" pela imagem.
+    // é a hora de trocar o "A transmissão vai começar em breve" pela imagem.
     this.videoStream.addEventListener('load', () => this.aoChegarQuadro());
 
     // Painel: qual área, e se está aberto no computador. Na folha do celular ele sempre
     // começa fechado, para a imagem aparecer primeiro.
-    this.area = ler(CHAVE_AREA) === 'arquivos' ? 'arquivos' : 'chat';
+    this.area = AREAS.includes(ler(CHAVE_AREA)) ? ler(CHAVE_AREA) : 'chat';
     this.painelFechadoNoComputador = ler(CHAVE_PAINEL_FECHADO) === '1';
     this.gavetaAberta = false;
-    this.naoLidas = { chat: 0, arquivos: 0 };
+    this.naoLidas = { chat: 0, arquivos: 0, enquete: 0 };
     this.areaMostrada = null;
     /** Chamado quando uma área passa a ficar à vista (o chat rola até o fim). */
     this.aoMostrarArea = null;
@@ -178,7 +183,7 @@ export class UIController {
         // conexão, o STREAM_RESUMED se perdeu. Quem diz como a aula está agora é a
         // mensagem de boas-vindas (CONNECTED), que chega logo depois.
         this.hidePaused();
-        if (this.transmissao !== 'encerrada') this.iniciarVideo();
+        if (this.transmissao !== 'encerrada' && this.transmissao !== 'aguardando') this.iniciarVideo();
         break;
 
       case ConnectionState.CONNECTING:
@@ -272,8 +277,8 @@ export class UIController {
   }
 
   mostrarAguardando() {
-    this.definirPalcoVazio(ICONE_AGUARDANDO, 'Aguardando o anfitrião',
-      'Assim que ele começar a transmitir, a tela aparece aqui', true);
+    this.definirPalcoVazio(ICONE_AGUARDANDO, 'A transmissão vai começar em breve',
+      'A tela aparece aqui assim que o anfitrião iniciar', true);
   }
 
   /** Nem H.264 nem MJPEG abriram neste navegador. */
@@ -300,6 +305,18 @@ export class UIController {
       else progresso.setAttribute('hidden', '');
     }
     this.placeholder.hidden = false;
+  }
+
+  /** Sala aberta, mas o anfitrião ainda não transmitiu: nada de vídeo, só o aviso de espera. */
+  showWaiting() {
+    this.transmissao = 'aguardando';
+    this.reconnectOverlay.hidden = true;
+    this.pausedOverlay.hidden = true;
+    this.streamWatchdog.stop();
+    this.videoStream.classList.remove('active');
+    this.teveQuadro = false;
+    this.mostrarAguardando();
+    this.atualizarChip();
   }
 
   /** A transmissão terminou do lado do anfitrião: congelar não ajuda, é preciso avisar. */
@@ -362,6 +379,7 @@ export class UIController {
     }
     if (this.transmissao === 'pausada') return 'pausada';
     if (this.transmissao === 'encerrada') return 'encerrada';
+    if (this.transmissao === 'aguardando') return 'aguardando';
     return 'ao-vivo';
   }
 
@@ -413,7 +431,7 @@ export class UIController {
   }
 
   openSidebar(area = this.area) {
-    this.area = area === 'arquivos' ? 'arquivos' : 'chat';
+    this.area = AREAS.includes(area) ? area : 'chat';
     salvar(CHAVE_AREA, this.area);
     if (this.ehGaveta()) {
       this.gavetaAberta = true;

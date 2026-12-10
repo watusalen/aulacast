@@ -2,10 +2,22 @@ import Foundation
 import Network
 import CoreWLAN
 
+/// A porta preferida está em uso por outro aplicativo (o servidor tenta de novo antes de usar a reserva).
+public enum ErroDeServidor: Error, Equatable {
+    case portaPreferidaOcupada(UInt16)
+}
+
 /// Servico central de escuta de rede e orquestracao HTTP/WebSocket (SRP, DIP, LSP).
 public final class NetworkListenerService: NetworkServerProtocol, BonjourHostProtocol {
     public private(set) var isRunning: Bool = false
-    public let port: UInt16
+    /// A porta em que o servidor está (ou ficará) no ar. Com `portaReserva`, é escolhida a cada `start()`:
+    /// a preferida se estiver livre, senão a reserva.
+    public private(set) var port: UInt16
+    private let portaPreferida: UInt16
+    private let portaReserva: UInt16?
+    /// Falhas seguidas ao abrir a preferida; ao chegar em `falhasAteAReserva`, usa a reserva.
+    private var falhasNaPreferida = 0
+    public static let falhasAteAReserva = 3
 
     /// Endereço que o professor passa para a turma.
     ///
@@ -34,6 +46,12 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     public weak var presenceObserver: StudentPresenceObserverProtocol? {
         didSet { webSocketHandler.presenceObserver = presenceObserver }
     }
+    public weak var pollObserver: PollObserverProtocol? {
+        didSet { webSocketHandler.pollObserver = pollObserver }
+    }
+    public weak var gameObserver: GameObserverProtocol? {
+        didSet { webSocketHandler.gameObserver = gameObserver }
+    }
     public weak var clientObserver: ClientObserverProtocol? {
         didSet { webSocketHandler.clientObserver = clientObserver }
     }
@@ -42,6 +60,16 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     }
 
     public var onFailure: ((String) -> Void)?
+
+    public var onEnvioEmAndamento: ((EnvioEmAndamento) -> Void)? {
+        get { uploads.aoAndamento }
+        set { uploads.aoAndamento = newValue }
+    }
+
+    public var onArquivoRecebido: ((ArquivoRecebido) -> Void)? {
+        get { uploads.aoReceber }
+        set { uploads.aoReceber = newValue }
+    }
 
     public var onFileDownloadUpdate: ((FileDownloadStats) -> Void)? {
         didSet { downloads.onEstatisticas = onFileDownloadUpdate }
@@ -65,13 +93,26 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     private let mp4StreamerService = MP4StreamerService()
     private let webSocketHandler: WebSocketHandlerService
     private let downloads = FileDownloadService()
+    private let uploads = UploadReceiverService()
 
-    public init(port: UInt16 = 8080, webAssetsPath: URL) {
+    /// `fallbackPort`: porta de reserva para quando `port` já estiver em uso por outro aplicativo (nil = sem reserva).
+    public init(port: UInt16 = 8080, fallbackPort: UInt16? = nil, webAssetsPath: URL) {
         self.port = port
+        self.portaPreferida = port
+        self.portaReserva = fallbackPort
         self.staticFileProvider = StaticFileProviderService(webAssetsPath: webAssetsPath)
         self.streamerService = MJPEGStreamerService()
         self.webSocketHandler = WebSocketHandlerService()
+        let envios = uploads
+        self.webSocketHandler.aoPedirEnvio = { clientId, nome, arquivo, tamanho in
+            envios.pedir(clientId: clientId, de: nome, arquivo: arquivo, tamanho: tamanho)
+        }
         self.webSocketHandler.infoDeDepuracao = { [weak self] in self?.infoDeDepuracao() ?? [:] }
+        let eventoDeSessao: (String, [String: Any]) -> Void = { [weak self] tipo, dados in
+            self?.arquivoParaEvento()?.registrar(tipo: tipo, dados: dados)
+        }
+        self.webSocketHandler.onEvento = eventoDeSessao
+        self.mp4StreamerService.onEvento = eventoDeSessao
     }
 
     /// Payload do `DEBUG_INFO`: só fatos que o servidor já conhece (sem fps/resolução da captura,
@@ -102,6 +143,7 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         // (para a turma receber o aviso) e o professor clica em "Iniciar Transmissão" de novo.
         guard !isRunning else { return }
 
+        port = try escolherPorta()
         let parameters = NWParameters.tcp
         let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
 
@@ -119,10 +161,12 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
             // Só baixar a flag não bastava: ninguém a lia, e o painel seguia "AO VIVO" com
             // o servidor morto. Quem cuida da tela precisa ser avisado.
             let mensagem: String
+            // Vale com ou sem transmissão: o MainViewModel encerra a transmissão, fecha a sala e a
+            // reabre sozinho (ADR-010), então a mensagem não manda o anfitrião "iniciar de novo".
             if case .posix(let codigo) = erro, codigo == .EADDRINUSE {
-                mensagem = "Outro aplicativo está usando a conexão necessária (porta \(self.port)). Feche-o e tente de novo."
+                mensagem = "Outro aplicativo está usando a conexão necessária (porta \(self.port)). Feche-o: o AulaCast tenta de novo sozinho"
             } else {
-                mensagem = "A conexão com os participantes foi interrompida. Encerre e inicie a transmissão de novo."
+                mensagem = "A conexão com os participantes foi interrompida. O AulaCast tenta reabrir a sala sozinho"
             }
             self.onFailure?(mensagem)
         }
@@ -140,19 +184,62 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         listener.start(queue: .global(qos: .userInteractive))
         self.isRunning = true
         iniciarMedicao()
-        iniciarArquivoDeMetricas()
+        // O arquivo da sessão não abre aqui: nasce com o primeiro evento de um participante ou
+        // com a transmissão (ver `arquivoParaEvento`), para não deixar arquivo vazio a cada abertura do app.
+    }
+
+    /// A preferida (a 80, que dispensa o `:porta` no endereço) se estiver livre. Desde o macOS 10.14 um app comum
+    /// abre a 80 no endereço curinga, sem root. Ocupada, NÃO cai logo na reserva: quem digitou `aulacast.local`
+    /// (porta 80) ficaria sem sala se ela subisse na 8080. Espera um pouco (o app anterior leva alguns segundos para
+    /// soltar a porta) e, se persistir, lança `portaPreferidaOcupada`: a sala tenta de novo sozinha (5 s, 10 s…). Só
+    /// depois de `falhasAteAReserva` falhas seguidas usa a reserva, para a aula não ficar sem sala.
+    private func escolherPorta() throws -> UInt16 {
+        guard let reserva = portaReserva, reserva != portaPreferida else { return portaPreferida }
+        for i in 0..<5 {
+            if Self.portaLivre(portaPreferida) { falhasNaPreferida = 0; return portaPreferida }
+            if i < 4 { Thread.sleep(forTimeInterval: 0.1) }
+        }
+        falhasNaPreferida += 1
+        if falhasNaPreferida >= Self.falhasAteAReserva { return reserva }
+        port = portaPreferida
+        throw ErroDeServidor.portaPreferidaOcupada(portaPreferida)
+    }
+
+    /// Tenta reservar a porta e a solta na hora: diz se um `NWListener` conseguiria abri-la.
+    static func portaLivre(_ porta: UInt16) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var um: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &um, socklen_t(MemoryLayout<Int32>.size))
+        var endereco = sockaddr_in()
+        endereco.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        endereco.sin_family = sa_family_t(AF_INET)
+        endereco.sin_port = porta.bigEndian
+        endereco.sin_addr.s_addr = INADDR_ANY.bigEndian
+        let r = withUnsafePointer(to: &endereco) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        return r == 0
     }
 
     /// Pasta do arquivo da sessão (permanente, ADR-006); os testes trocam por uma temporária.
     public var diretorioDeMetricas: URL = MetricsFileLogger.diretorioPadrao
+
+    /// `arquivoDeMetricas`, `amostrador` e `pausada` são lidos pelo timer das métricas (fila global)
+    /// e pelos callbacks de WebSocket/vídeo (outras threads), e trocados na thread principal a cada
+    /// início/fim de transmissão. Todo acesso passa por `metricasLock`. Os `onEvento` dos serviços
+    /// são ligados uma vez no `init` e consultam o arquivo corrente por aqui, em vez de serem
+    /// reatribuídos a cada troca (reatribuir a closure era a corrida).
+    private let metricasLock = NSLock()
     private var arquivoDeMetricas: MetricsFileLogger?
 
     /// Limite de bytes do arquivo; os testes baixam para exercitar o `truncado`.
     public var limiteDoArquivoDeMetricas = MetricsFileLogger.limitePadraoBytes
     private var contextoDaCaptura: [String: Any] = [:]
     private var temposDaSessao: (() -> [String: [String: Any]])?
-    private var amostrador = ProcessSampler()
-    private var pausada = false
+    private var amostrador = ProcessSampler()   // guardado por `metricasLock`
+    private var pausada = false                  // guardado por `metricasLock`
 
     private var provedorDeConfiguracao: (() -> ConfigDeCaptura)?
 
@@ -164,10 +251,50 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
 
     /// Linha de evento no arquivo da sessão (`pausa`/`retomada` também ligam `pausada` nas amostras).
     public func registrarEventoDeSessao(_ tipo: String, _ dados: [String: Any]) {
+        metricasLock.lock()
         if tipo == "pausa" { pausada = true } else if tipo == "retomada" { pausada = false }
-        arquivoDeMetricas?.registrar(tipo: tipo, dados: dados)
+        let arquivo = arquivoDeMetricas
+        metricasLock.unlock()
+        arquivo?.registrar(tipo: tipo, dados: dados)
     }
 
+    /// Fecha o arquivo atual (se houver) e abre outro agora: é o arquivo da transmissão que começa.
+    public func reabrirSessaoDeMetricas() {
+        guard isRunning else { return }
+        fecharArquivoDeMetricas()
+        metricasLock.lock()
+        iniciarArquivoDeMetricas()
+        metricasLock.unlock()
+    }
+
+    /// Fecha o arquivo atual com os tempos de agora e deixa o próximo para o primeiro evento.
+    private func fecharArquivoDeMetricas() {
+        metricasLock.lock()
+        let antigo = arquivoDeMetricas
+        arquivoDeMetricas = nil
+        metricasLock.unlock()
+        antigo?.encerrar(tempos: temposDaSessao?() ?? [:])
+    }
+
+    /// Arquivo para gravar um evento de participante/vídeo; na sala de espera ele é criado aqui,
+    /// no primeiro evento. `nil` com o servidor parado.
+    private func arquivoParaEvento() -> MetricsFileLogger? {
+        metricasLock.lock(); defer { metricasLock.unlock() }
+        if arquivoDeMetricas == nil, isRunning { iniciarArquivoDeMetricas() }
+        return arquivoDeMetricas
+    }
+
+    /// O que `stop()` fazia por transmissão, sem derrubar o listener nem os WebSockets: os
+    /// participantes seguem conectados na sala. O estado `ended` já foi registrado pelo
+    /// STREAM_ENDED que o chamador transmite.
+    public func encerrarTransmissao() {
+        streamerService.reset()
+        mp4StreamerService.reset()
+        // Sem reabrir: a sala de espera só ganha arquivo novo quando alguém gerar evento.
+        fecharArquivoDeMetricas()
+    }
+
+    /// Chamar com `metricasLock` tomado.
     private func iniciarArquivoDeMetricas() {
         let arquivo = MetricsFileLogger(diretorio: diretorioDeMetricas, limiteBytes: limiteDoArquivoDeMetricas)
         var contexto = SessionEnvironment.fatosDoMac()
@@ -188,12 +315,13 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         amostrador = ProcessSampler()
         arquivo.iniciar(porta: port, contexto: contexto)
         arquivoDeMetricas = arquivo
-        webSocketHandler.onEvento = { [weak arquivo] tipo, dados in arquivo?.registrar(tipo: tipo, dados: dados) }
-        mp4StreamerService.onEvento = { [weak arquivo] tipo, dados in arquivo?.registrar(tipo: tipo, dados: dados) }
     }
 
-    /// Caminho do arquivo `.jsonl` da sessão atual (`nil` sem acesso ao disco).
-    public var caminhoDoArquivoDeMetricas: URL? { arquivoDeMetricas?.arquivo }
+    /// Caminho do arquivo `.jsonl` da sessão atual (`nil` sem acesso ao disco ou sem arquivo aberto).
+    public var caminhoDoArquivoDeMetricas: URL? {
+        metricasLock.lock(); defer { metricasLock.unlock() }
+        return arquivoDeMetricas?.arquivo
+    }
 
     // MARK: - Medição do vídeo
 
@@ -272,15 +400,18 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
             "bytesTotais": Int(truncatingIfNeeded: streamSnapshot().bytesEnviados)
         ]
         let linhas = webSocketHandler.broadcastMetricsTable(resumo: resumo)
-        let uso = amostrador.amostrar() // todo ciclo, para o delta de CPU cobrir só os últimos 2 s
-        if let arquivo = arquivoDeMetricas, !linhas.isEmpty || taxa.alunos > 0 {
+        metricasLock.lock()
+        let amostradorAtual = amostrador, arquivoAtual = arquivoDeMetricas, estavaPausada = pausada
+        metricasLock.unlock()
+        let uso = amostradorAtual.amostrar() // todo ciclo, para o delta de CPU cobrir só os últimos 2 s
+        if let arquivo = arquivoAtual, !linhas.isEmpty || taxa.alunos > 0 {
             arquivo.registrarAmostra(
                 alunos: taxa.alunos, h264: mp4StreamerService.activeStreamCount, mjpeg: streamerService.activeStreamCount,
                 telaFps: taxa.fpsDaTela, mediaFps: taxa.fpsMedioPorAluno, minFps: taxa.fpsMinimoPorAluno,
                 mbpsTotal: taxa.megabitsPorSegundo, estourosDeFila: mp4StreamerService.estourosDeFila,
                 pedidosDeQuadroChave: mp4StreamerService.pedidosDeQuadroChave,
                 bytesTotais: resumo["bytesTotais"] as? Int ?? 0, cpuPct: uso.cpuPct, memMB: uso.memMB,
-                pausada: pausada, wifi: SessionEnvironment.wifi(), config: provedorDeConfiguracao?() ?? ConfigDeCaptura(),
+                pausada: estavaPausada, wifi: SessionEnvironment.wifi(), config: provedorDeConfiguracao?() ?? ConfigDeCaptura(),
                 linhasDeAluno: webSocketHandler.linhasDeAluno(conexoes: conexoes))
         }
         guard taxa.alunos > 0, imprimir else { return }
@@ -301,10 +432,9 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         medidor?.cancel()
         medidor = nil
         webSocketHandler.descarregarEntradas()
-        arquivoDeMetricas?.encerrar(tempos: temposDaSessao?() ?? [:])
-        arquivoDeMetricas = nil
-        webSocketHandler.onEvento = nil
-        mp4StreamerService.onEvento = nil
+        // Antes de fechar o arquivo: evento tardio não pode criar um arquivo novo (`arquivoParaEvento`).
+        self.isRunning = false
+        fecharArquivoDeMetricas()
         self.listener?.cancel()
         self.listener = nil
 
@@ -318,6 +448,7 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         streamerService.reset()
         mp4StreamerService.reset()
         webSocketHandler.reset()
+        uploads.reset()
 
         self.isRunning = false
     }
@@ -352,6 +483,29 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
 
     public func updatePinnedMessage(_ text: String?) {
         webSocketHandler.fixarMensagem(text)
+    }
+
+    public func configurarRecebimento(ligado: Bool, limiteBytes: Int64, pasta: URL) {
+        uploads.configurar(ligado: ligado, limiteBytes: limiteBytes, pasta: pasta)
+        let retrato: [String: Any] = ["enabled": ligado, "maxBytes": Int(limiteBytes)]
+        webSocketHandler.anunciarRecebimento(retrato)
+        webSocketHandler.enviarEnquete(type: "UPLOAD_CONFIG", payload: retrato, clientId: nil)
+    }
+
+    public func sendGameMessage(type: String, payload: [String: Any], toClient clientId: String?) {
+        webSocketHandler.enviarEnquete(type: type, payload: payload, clientId: clientId)
+    }
+
+    public func publishPoll(_ snapshot: [String: Any]?) {
+        webSocketHandler.anunciarEnquetes(snapshot.map { [$0] } ?? [])
+    }
+
+    public func publishPolls(_ snapshots: [[String: Any]]) {
+        webSocketHandler.anunciarEnquetes(snapshots)
+    }
+
+    public func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {
+        webSocketHandler.enviarEnquete(type: type, payload: payload, clientId: clientId)
     }
 
     private func handleConnection(_ connection: NWConnection) {
@@ -430,6 +584,8 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
                 self.streamerService.serveStream(connection: connection)
             } else if metodo == "GET" && caminho == "/stream.mp4" {
                 self.mp4StreamerService.serveStream(connection: connection)
+            } else if metodo == "POST" && caminho.hasPrefix(UploadReceiverService.rotaDoEnvio) {
+                self.uploads.serve(connection: connection, caminho: caminho, cabecalhos: req, inicio: Data(buffer[fimDosCabecalhos.upperBound...]))
             } else if metodo == "GET" && caminho.hasPrefix(FileDownloadService.prefixoDaRota) {
                 self.downloads.serve(connection: connection, caminho: caminho)
             } else {

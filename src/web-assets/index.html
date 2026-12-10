@@ -83,15 +83,25 @@
 
           <div id="placeholder" class="placeholder">
             <span class="icone placeholder-icon" aria-hidden="true">&#xE0DF;</span>
-            <p class="placeholder-title">Aguardando o anfitrião</p>
-            <p class="placeholder-sub">Assim que ele começar a transmitir, a tela aparece aqui</p>
+            <p class="placeholder-title">A transmissão vai começar em breve</p>
+            <p class="placeholder-sub">A tela aparece aqui assim que o anfitrião iniciar</p>
             <svg class="spinner progresso" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
+            <!-- Vinte-e-um (ADR-013): só aparece com o jogo ligado pelo anfitrião e sem transmissão. -->
+            <button id="gameJoinBtn" class="botao botao-tonal botao-jogo" type="button" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8.2c-.4 1.1-1.9 2.4-2.9 3.5-.9 1-.9 2.6.3 3.3 1 .6 2 .2 2.4-.4l-.6 2.4h1.6l-.6-2.4c.4.6 1.4 1 2.4.4 1.2-.7 1.2-2.3.3-3.3-1-1.1-2.5-2.4-2.9-3.5z" fill="currentColor"/></svg>
+              Jogar Vinte-e-um enquanto espera
+            </button>
           </div>
+
+          <!-- Mesa de 21: o desenho vem de js/game-panel.js, só com textContent. -->
+          <div id="gameStage" class="jogo" aria-label="Vinte-e-um" hidden></div>
 
           <div id="pausedOverlay" class="paused-overlay" hidden>
             <span class="icone icone-cheio paused-icon" aria-hidden="true">&#xE1A2;</span>
             <p class="paused-title">Transmissão pausada</p>
             <p class="paused-sub">O anfitrião pausou</p>
+            <!-- Na pausa, o anfitrião pode ligar o Vinte-e-um; ele acaba quando a transmissão volta. -->
+            <button id="gameJoinBtnPausa" class="botao botao-tonal botao-jogo" type="button" hidden>Jogar Vinte-e-um durante a pausa</button>
           </div>
 
           <!-- Reconectando: só um aviso pequeno por cima do último quadro. Antes a imagem
@@ -151,13 +161,6 @@
           </div>
 
           <div id="chatMessages" class="messages" role="log" aria-live="polite">
-            <div class="sys-msg">
-              <span class="icone" aria-hidden="true">&#xE88E;</span>
-              <!-- Texto trocado por chat-manager.js conforme o anfitrião liga/desliga a
-                   visibilidade para os participantes (CONNECTED e CHAT_VISIBILITY) — o que está aqui
-                   é só o valor inicial, antes do primeiro estado chegar do servidor. -->
-              <span id="chatVisibilityText">Conversa privada com o anfitrião. Suas mensagens não são vistas pelos outros participantes.</span>
-            </div>
           </div>
 
           <form id="chatForm" class="chat-form">
@@ -178,13 +181,24 @@
         </section>
 
         <section id="filesArea" class="area area-arquivos" aria-label="Arquivos da transmissão" hidden>
-          <ul id="filesList" class="files-list" hidden></ul>
-          <div id="filesEmpty" class="vazio">
-            <span class="icone" aria-hidden="true">&#xE2C7;</span>
-            <p class="vazio-titulo">Nenhum arquivo ainda</p>
-            <p class="vazio-sub">Os arquivos que o anfitrião compartilhar aparecem aqui para baixar</p>
+          <!-- Duas abas: receber do anfitrião (a lista de sempre) e enviar a ele (ADR-013). -->
+          <div class="abas-arquivos" role="tablist" aria-label="Arquivos">
+            <button id="filesTabReceive" class="aba-arquivos" type="button" role="tab" aria-selected="true">Do anfitrião</button>
+            <button id="filesTabSend" class="aba-arquivos" type="button" role="tab" aria-selected="false">Enviar ao anfitrião</button>
           </div>
+          <div id="filesReceivePane" class="painel-arquivos">
+            <ul id="filesList" class="files-list" hidden></ul>
+            <div id="filesEmpty" class="vazio">
+              <span class="icone" aria-hidden="true">&#xE2C7;</span>
+              <p class="vazio-titulo">Nenhum arquivo ainda</p>
+              <p class="vazio-sub">Os arquivos que o anfitrião compartilhar aparecem aqui para baixar</p>
+            </div>
+          </div>
+          <div id="uploadPane" class="painel-arquivos" hidden></div>
         </section>
+
+        <!-- Enquete (ADR-011): o desenho inteiro vem de js/poll-panel.js, só com textContent. -->
+        <section id="pollArea" class="area area-enquete" aria-label="Enquete do anfitrião" hidden></section>
       </aside>
 
       <!-- Véu da folha no celular: tocar fora fecha o painel. -->
@@ -212,6 +226,11 @@
                 aria-expanded="false" aria-label="Abrir arquivos" title="Arquivos">
           <span class="icone" aria-hidden="true">&#xE226;</span>
           <span id="filesBadge" class="contador contador-neutro" aria-hidden="true" hidden></span>
+        </button>
+        <button id="pollToggleBtn" class="botao-icone botao-barra" type="button" aria-controls="sidebar"
+                aria-expanded="false" aria-label="Abrir enquete" title="Enquete">
+          <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="12" width="4" height="8" rx="1.5" fill="currentColor"/><rect x="10" y="4" width="4" height="16" rx="1.5" fill="currentColor"/><rect x="16" y="9" width="4" height="11" rx="1.5" fill="currentColor"/></svg>
+          <span id="pollBadge" class="contador" aria-hidden="true" hidden></span>
         </button>
       </div>
     </footer>

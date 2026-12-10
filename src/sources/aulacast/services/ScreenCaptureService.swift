@@ -57,6 +57,34 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
     /// Só vale para a captura de monitor: uma janela específica como fonte já mostra só ela,
     /// então não há nada para esconder dentro dela. Some da transmissão mesmo em tela cheia,
     /// igual ao que já acontece com a própria janela do AulaCast — ver `filtroDeMonitor`.
+    /// Por padrão o AulaCast fica OCULTO da transmissão (o painel mostra a conversa reservada de
+    /// cada participante e a lista da turma). Com isto ligado ele se comporta como um app normal:
+    /// aparece na captura do monitor e pode ser escolhido como janela. Persistido entre execuções.
+    @Published public var mostrarOAulaCast: Bool {
+        didSet {
+            guard oldValue != mostrarOAulaCast else { return }
+            preferencias.set(mostrarOAulaCast, forKey: Self.chaveMostrarOAulaCast)
+            Task { await fetchAvailableSources() }
+            guard isRecording, selectedSource?.type == .display else { return }
+            trocaDeFonte?.cancel()
+            trocaDeFonte = Task { @MainActor in await self.applyContentFilterChange() }
+        }
+    }
+
+    public static let chaveMostrarOAulaCast = "aulacast.mostrarOAulaCast.v1"
+    private let preferencias: UserDefaults
+
+    /// Decisão pura de quem sai da captura do monitor: o próprio AulaCast (a menos que o
+    /// usuário o libere) e os apps marcados como ocultos.
+    public static func deveExcluirDaCaptura(
+        processID: Int32, bundleID: String?, processoAtual: Int32,
+        mostrarOAulaCast: Bool, escondidos: Set<String>
+    ) -> Bool {
+        if processID == processoAtual { return !mostrarOAulaCast }
+        guard let bundleID, !bundleID.isEmpty else { return false }
+        return escondidos.contains(bundleID)
+    }
+
     @Published public var hiddenBundleIDs: Set<String> {
         didSet {
             guard oldValue != hiddenBundleIDs else { return }
@@ -156,9 +184,14 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
     private let captureQueue = DispatchQueue(label: "br.com.ifpi.aulacast.captureQueue", qos: .userInteractive)
     
     public init(contentFetcher: ShareableContentFetcher = ShareableContentFetcher(),
-                store: HiddenAppsStore = HiddenAppsStore()) {
+                store: HiddenAppsStore = HiddenAppsStore(),
+                preferencias: UserDefaults = .standard) {
         self.contentFetcher = contentFetcher
         self.store = store
+        self.preferencias = preferencias
+        // Sem pergunta: o AulaCast SAI da captura da tela inteira (o painel mostra conversas e a lista),
+        // mas a janela dele continua na lista de fontes, para transmitir sozinha como a de qualquer app.
+        self.mostrarOAulaCast = false
         let salvos = store.carregar()
         self.hiddenBundleIDs = Set(salvos.map(\.bundleID))
         self.nomesDosApps = Dictionary(salvos.map { ($0.bundleID, $0.nome) }, uniquingKeysWith: { $1 })
@@ -167,7 +200,7 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
     
     public func fetchAvailableSources() async {
         do {
-            let sources = try await contentFetcher.fetchSources()
+            let sources = try await contentFetcher.fetchSources(incluirOAulaCast: true)
             await MainActor.run {
                 self.availableSources = sources
 
@@ -264,13 +297,14 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
             return nil
         }
 
-        func éParaEsconder(_ bundleID: String?) -> Bool {
-            guard let bundleID, !bundleID.isEmpty else { return false }
-            return escondidos.contains(bundleID)
+        let mostrarOApp = mostrarOAulaCast
+        func excluir(processID: Int32, bundleID: String?) -> Bool {
+            Self.deveExcluirDaCaptura(processID: processID, bundleID: bundleID, processoAtual: processoAtual,
+                                      mostrarOAulaCast: mostrarOApp, escondidos: escondidos)
         }
 
         let aplicativosAExcluir = conteudo.applications.filter {
-            $0.processID == processoAtual || éParaEsconder($0.bundleIdentifier)
+            excluir(processID: $0.processID, bundleID: $0.bundleIdentifier)
         }
         if !aplicativosAExcluir.isEmpty {
             return SCContentFilter(
@@ -285,7 +319,8 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
         // chega ao mesmo resultado sem depender daquela lista — e uma lista vazia aqui é
         // legítima: sem janela na tela, não há o que esconder.
         let janelasAExcluir = conteudo.windows.filter {
-            $0.owningApplication?.processID == processoAtual || éParaEsconder($0.owningApplication?.bundleIdentifier)
+            guard let dono = $0.owningApplication else { return false }
+            return excluir(processID: dono.processID, bundleID: dono.bundleIdentifier)
         }
         return SCContentFilter(display: display, excludingWindows: janelasAExcluir)
     }

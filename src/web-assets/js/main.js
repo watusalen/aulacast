@@ -7,6 +7,9 @@ import { DebugPanel } from './debug-panel.js';
 import { MetricsReporter } from './metrics-reporter.js';
 import { FilesList } from './files-list.js';
 import { MaoLevantada } from './raise-hand.js';
+import { PollPanel } from './poll-panel.js';
+import { GamePanel } from './game-panel.js';
+import { FileUploader } from './file-uploader.js';
 import { ManterTelaAcesa } from './manter-tela-acesa.js';
 import { VideoStreamPlayer, mediaSourceSuportado } from './video-stream-player.js';
 import { RetornoAoH264 } from './h264-return.js';
@@ -100,7 +103,7 @@ export class AulaCastApp {
 
     this.presence = new PresenceReporter((mensagem) => this.socket.send(mensagem));
 
-    /** 'live' | 'paused' | 'ended': as métricas só correm com a aula ao vivo. */
+    /** 'idle' | 'live' | 'paused' | 'ended': as métricas só correm com a aula ao vivo. */
     this.estadoDaTransmissao = 'live';
     this.metricas = new MetricsReporter({
       enviar: (mensagem) => this.socket.send(mensagem),
@@ -118,6 +121,15 @@ export class AulaCastApp {
     );
 
     this.files = new FilesList({ onNovidade: (novos) => this.avisarArquivosNovos(novos) });
+
+    this.enquete = new PollPanel({
+      enviar: (mensagem) => this.socket.send(mensagem),
+      onNovidade: (tipo, enquete) => this.avisarEnquete(tipo, enquete)
+    });
+
+    this.envio = new FileUploader({ enviar: (mensagem) => this.socket.send(mensagem) });
+    this.ligarAbasDeArquivos();
+    this.jogo = new GamePanel({ enviar: (mensagem) => this.socket.send(mensagem) });
 
     // A turma relatou a tela "apagando" durante a aula: o monitor ou o celular dormem
     // porque ninguém mexe neles. Quem mantém a tela acesa é este módulo.
@@ -197,6 +209,24 @@ export class AulaCastApp {
     if (this.identidade) this.debug.aoIdentificar();
   }
 
+  /** As duas abas da área de Arquivos: receber (lista) e enviar ao anfitrião. */
+  ligarAbasDeArquivos() {
+    const receber = document.getElementById('filesTabReceive');
+    const enviar = document.getElementById('filesTabSend');
+    const painelReceber = document.getElementById('filesReceivePane');
+    const painelEnviar = document.getElementById('uploadPane');
+    if (!receber || !enviar || !painelReceber || !painelEnviar) return;
+    const mostrar = (aba) => {
+      const envio = aba === 'enviar';
+      painelReceber.hidden = envio;
+      painelEnviar.hidden = !envio;
+      receber.setAttribute('aria-selected', String(!envio));
+      enviar.setAttribute('aria-selected', String(envio));
+    };
+    receber.addEventListener('click', () => mostrar('receber'));
+    enviar.addEventListener('click', () => mostrar('enviar'));
+  }
+
   handleServerMessage(data) {
     if (data.type === 'CONNECTED' && data.payload && data.payload.debugConsole === 'true') this.ativarDebug();
     // Só o tipo: o conteúdo (chat, nomes) nunca vai para o log de depuração.
@@ -228,6 +258,40 @@ export class AulaCastApp {
         }
         // A fixada que já estava lá não é novidade: não conta no botão do chat.
         this.chatManager.fixar(data.payload ? data.payload.pinned : null);
+        this.enquete.aplicarRetrato(data.payload ? data.payload.poll : null, data.payload ? data.payload.polls : null);
+        if (data.payload && data.payload.upload) this.envio.definirConfig(data.payload.upload);
+        // Reconexão: o servidor não guarda nem devolve o voto de ninguém; o navegador reenvia o seu
+        // (depois do IDENTIFY, que sai no 'connected' antes deste CONNECTED chegar).
+        if (this.identidade) this.enquete.reenviarVotoGuardado();
+        break;
+
+      // Enquete (ADR-011): o anfitrião abriu, alguém votou (só chega a quem já votou) ou encerrou.
+      case 'UPLOAD_CONFIG':
+        this.envio.definirConfig(data.payload);
+        break;
+
+      case 'UPLOAD_READY':
+        this.envio.aoPronto(data.payload);
+        break;
+
+      case 'UPLOAD_REJECTED':
+        this.envio.aoRecusado(data.payload);
+        break;
+
+      case 'GAME_STATE':
+        this.jogo.aplicarEstado(data.payload);
+        break;
+
+      case 'POLL_OPENED':
+        this.enquete.aoAbrir(data.payload);
+        break;
+
+      case 'POLL_RESULT':
+        this.enquete.aoReceberResultado(data.payload);
+        break;
+
+      case 'POLL_CLOSED':
+        this.enquete.aoEncerrar(data.payload);
         break;
 
       // O professor compartilhou (ou tirou) um arquivo.
@@ -310,6 +374,9 @@ export class AulaCastApp {
         this.videoPlayer?.stop();
         break;
     }
+    // Ao vivo, o jogo sai de cena (o servidor também tira todos da mesa, sem penalidade). Pausada, ele aparece
+    // só se o anfitrião o ligou na pausa; quando a transmissão volta, ele acaba de novo.
+    this.jogo.transmissaoNoAr(this.estadoDaTransmissao === 'live');
   }
 
   /** Liga o H.264. Em MJPEG depois de um fallback, só garante que o retorno está marcado. */
@@ -325,6 +392,16 @@ export class AulaCastApp {
   avisarArquivosNovos(novos) {
     this.ui.marcarNovidade('arquivos', novos.length);
     this.chatManager.mostrarArquivosNovos(novos);
+  }
+
+  /** Nova enquete: cartão no chat e contador no botão; encerrada: só o contador e uma linha no chat. */
+  avisarEnquete(tipo, enquete) {
+    this.ui.marcarNovidade('enquete');
+    if (tipo === 'aberta') {
+      this.chatManager.mostrarEnqueteNova(enquete.pergunta, () => this.ui.openSidebar('enquete'));
+    } else {
+      this.chatManager.mostrarEvento('Enquete encerrada');
+    }
   }
 
   /**
@@ -346,6 +423,11 @@ export class AulaCastApp {
         break;
       case 'ended':
         this.ui.showStreamEnded();
+        this.videoPlayer?.stop();
+        break;
+      // Sala de espera: o anfitrião ainda não transmitiu. Sem vídeo e sem texto de "encerrada".
+      case 'idle':
+        this.ui.showWaiting();
         this.videoPlayer?.stop();
         break;
       case 'live':

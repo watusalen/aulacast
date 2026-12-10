@@ -127,4 +127,10 @@ public final class ClientManagerService: ObservableObject {
     public func reiniciarHistoricoDaAula() {
         ipsIdentificadosNaAula.removeAll()
     }
+
+    /// Como `reiniciarHistoricoDaAula()`, mas quem já está conectado e identificado (entrou na
+    /// sala de espera antes da transmissão) continua contando em "X de Y baixaram".
+    public func reiniciarHistoricoMantendoConectados() {
+        ipsIdentificadosNaAula = Set(identifiedClients.map(\.ipAddress))
+    }
 }

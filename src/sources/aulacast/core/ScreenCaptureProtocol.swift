@@ -14,6 +14,9 @@ public protocol ScreenCaptureProtocol: AnyObject, ObservableObject {
     /// `ScreenCaptureService.filtroDeMonitor`.
     var hiddenBundleIDs: Set<String> { get set }
 
+    /// Por padrão o AulaCast fica oculto da transmissão; com isto ligado aparece como um app normal.
+    var mostrarOAulaCast: Bool { get set }
+
     /// Os apps ocultos lembrados (com nome), em ordem estável, para a lista "Apps ocultos".
     var appsOcultos: [HiddenApp] { get }
     func ocultarApp(bundleID: String, nome: String)

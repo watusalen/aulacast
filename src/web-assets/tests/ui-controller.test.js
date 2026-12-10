@@ -165,7 +165,7 @@ test('Aula que volta tira o aluno do aviso de encerrada sem recarregar a página
   ui.showStreaming();
   assert.strictEqual(vigia.chamadas.at(-1), 'start', 'o vídeo volta a ser pedido');
   assert.ok(el.videoStream.classList.contains('active'));
-  assert.strictEqual(el.placeholder.querySelector('.placeholder-title').textContent, 'Aguardando o anfitrião',
+  assert.strictEqual(el.placeholder.querySelector('.placeholder-title').textContent, 'A transmissão vai começar em breve',
     'até o primeiro quadro, o palco diz que está aguardando');
   assert.strictEqual(el.placeholder.querySelector('.spinner').getAttribute('hidden'), null, 'com o indicador girando');
 

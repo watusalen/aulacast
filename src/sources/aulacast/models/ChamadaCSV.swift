@@ -62,21 +62,24 @@ public enum ChamadaWriter {
         f.dateFormat = "yyyy-MM-dd-HHmm"
         let base = "lista-de-presenca-\(f.string(from: fimDaSessao))"
         let dados = ChamadaCSV.gerar(resumos: resumos, fimDaSessao: fimDaSessao, fuso: fuso)
+        guard let url = gravar(dados, base: base, pasta: pasta) else { return .falhou }
+        return .salva(arquivo: url, alunos: resumos.count)
+    }
+
+    /// Grava em `pasta/base.csv` sem sobrescrever: se existir, tenta `-2`, `-3`... `nil` se o disco falhar.
+    public static func gravar(_ dados: Data, base: String, pasta: URL) -> URL? {
         do {
             try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
-            var n = 1
-            while true {
+            for n in 1...999 {
                 let url = pasta.appendingPathComponent(n == 1 ? "\(base).csv" : "\(base)-\(n).csv")
                 do {
                     try dados.write(to: url, options: .withoutOverwriting)
-                    return .salva(arquivo: url, alunos: resumos.count)
+                    return url
                 } catch let erro as CocoaError where erro.code == .fileWriteFileExists {
-                    n += 1
-                    if n > 999 { return .falhou }
+                    continue
                 }
             }
-        } catch {
-            return .falhou
-        }
+        } catch {}
+        return nil
     }
 }

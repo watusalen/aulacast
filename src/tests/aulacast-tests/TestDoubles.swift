@@ -28,6 +28,7 @@ final class FakeCaptureService: ScreenCaptureProtocol {
     @Published var resolution: VideoResolution = .p1080
     @Published var frameRate: Int = 30
     @Published var hiddenBundleIDs: Set<String> = []
+    @Published var mostrarOAulaCast: Bool = false
 
     weak var frameReceiver: FrameReceiverProtocol?
     weak var lifecycleObserver: CaptureLifecycleObserverProtocol?
@@ -89,6 +90,7 @@ final class FakeServer: NetworkServerProtocol {
     weak var clientObserver: ClientObserverProtocol?
     weak var presenceObserver: StudentPresenceObserverProtocol?
     weak var handRaiseObserver: HandRaiseObserverProtocol?
+    weak var pollObserver: PollObserverProtocol?
     var onFailure: ((String) -> Void)?
     var onVideoViewerNeedsKeyFrame: (() -> Void)?
 
@@ -107,8 +109,26 @@ final class FakeServer: NetworkServerProtocol {
     /// Mensagens de controle enviadas aos alunos, para inspeção nos testes.
     private(set) var controlMessages: [(type: String, payload: [String: String]?)] = []
 
-    func start() throws { isRunning = true }
-    func stop() { isRunning = false }
+    /// Quantas vezes o servidor foi ligado/parado e quantas transmissões foram encerradas
+    /// com ele no ar (sala de espera: parar a transmissão não para o servidor).
+    private(set) var inicios = 0
+    private(set) var paradas = 0
+    private(set) var transmissoesEncerradas = 0
+    /// Reproduz a porta ocupada ao ligar.
+    var falhaAoIniciar = false
+    struct PortaOcupada: Error {}
+
+    func start() throws {
+        if falhaAoIniciar { throw PortaOcupada() }
+        guard !isRunning else { return }
+        isRunning = true
+        inicios += 1
+    }
+    func stop() { isRunning = false; paradas += 1 }
+    func encerrarTransmissao() { transmissoesEncerradas += 1 }
+    /// Chamado a cada `reabrirSessaoDeMetricas`, para os testes conferirem o que já valia nesse instante.
+    var aoReabrirMetricas: (() -> Void)?
+    func reabrirSessaoDeMetricas() { aoReabrirMetricas?() }
     func broadcastFrame(_ jpegData: Data) { quadrosEnviados += 1 }
     func broadcastVideoFragment(_ data: Data, isInitSegment: Bool, isKeyFrame: Bool) {
         fragmentosEnviados.append((data: data, isInitSegment: isInitSegment, isKeyFrame: isKeyFrame))
@@ -123,6 +143,14 @@ final class FakeServer: NetworkServerProtocol {
     /// Alunos cuja mão o professor abaixou, na ordem, para conferir o HAND_LOWERED.
     private(set) var maosAbaixadas: [String] = []
     func lowerHand(clientId: String) { maosAbaixadas.append(clientId) }
+
+    /// Enquete (ADR-011): o último retrato publicado e cada mensagem `POLL_*` enviada, na ordem.
+    private(set) var retratoDaEnquete: [String: Any]?
+    var mensagensDeEnquete: [(type: String, payload: [String: Any], clientId: String?)] = []
+    func publishPoll(_ snapshot: [String: Any]?) { retratoDaEnquete = snapshot }
+    func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {
+        mensagensDeEnquete.append((type, payload, clientId))
+    }
 
     /// Cada fixação (texto) e desafixação (`nil`) pedida ao servidor, na ordem.
     private(set) var fixacoes: [String?] = []
