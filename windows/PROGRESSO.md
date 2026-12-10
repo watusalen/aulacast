@@ -76,6 +76,7 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 | OcultacaoDoApp: armazenamento | 4 | 4 | a exclusão da captura é tapar (decisão 12), com testes próprios |
 | Codificador H.264 (comportamento do `H264FrameEncoder`) | — | 11 | motor falso; o real é provado pela sonda do CI |
 | Captura: regiões, nome da fonte, colunas, encaixe; Wi-Fi do `netsh` | — | 17 | novos, do Windows |
+| App de ponta a ponta (`AppE2ETests`) | — | 1 | `MainViewModel` real sobre o servidor real: IDENTIFY, chat, enquete, rodada de 21 com dois participantes, envio e download |
 
 ## Decisões
 1. Uma branch só (`port-windows`), PR rascunho, sem merge (pedido do titular para esta tarefa).

@@ -90,7 +90,7 @@ public sealed class ServidorE2ETests : IDisposable
     }
 
     [Fact]
-    public async Task Turma_identificaConversaVotaEJoga()
+    public async Task Participante_identificaConversaVotaEJoga()
     {
         var (s, c) = Subir();
         using var ws = await Conectar(s.Port);

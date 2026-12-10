@@ -5,6 +5,8 @@ namespace AulaCast.Core.Tests;
 
 /// Seções 1, 10, 13, 20, 21, 26-29 do TestRunnerMain, SalaDeEsperaTests, PermissaoDeTelaTests e a
 /// parte de view model de PerfilChamada, Enquete e Recebimento.
+// Na coleção "rede": um teste daqui troca o `Despachante`, que o `AppE2ETests` também troca.
+[Collection("rede")]
 public sealed class MainViewModelTests : IDisposable
 {
     private readonly string pasta = Directory.CreateTempSubdirectory("aulacast-vm-").FullName;
