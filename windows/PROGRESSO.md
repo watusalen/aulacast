@@ -32,7 +32,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | :--- | :--- | :--- | :--- |
 | Transmissão: monitor ou janela, troca ao vivo | Contratos e regiões | `CapturaDeTelaService` (Windows.Graphics.Capture), vigia de 700 ms, janela fechada | Sonda: 5 quadros reais no CI |
 | Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) e regiões a tapar | Parte visível vira preto; o AulaCast sai pela afinidade de exibição; no Escolher tela, o cartão do app oculto esmaece com o olho riscado e o botão direito alterna | Decisões 12 e 14; captura 22 |
-| Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | Tamanho de saída e fps na captura; taxa ao vivo no Media Foundation | |
+| Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | Tamanho de saída e fps na captura; taxa ao vivo no Media Foundation | Capturas 08 (qualidade) e 05 (pausada); testes do MainViewModel (pausa, fps ao vivo) |
 | Sala de espera | Pronta (abre ao abrir o app, reabre sozinha) | O app abre a sala ao iniciar; chip "Sala aberta" e endereço na barra | Captura 01 |
 | Participantes com perfil | Pronto (lista por pessoa, perfil por nome) | `PainelParticipantes` e `PerfilDoParticipante` (onda, linha do tempo dos nomes) | Capturas 10 e 11 |
 | Lista de presença em CSV | Pronta (uma por transmissão, aviso em fila) | `Snackbar` (clique mostra no Explorador) | Captura 16 |
@@ -40,10 +40,10 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | Mão levantada | Pronta | Na lista e no contador de Ferramentas | Captura 10 |
 | Enquete | Pronta (CSV ao parar) | `PainelEnquetes`; confirmação e "Quem votou" em `ContentDialog` com as cores do M3 | Capturas 17 a 19 |
 | Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | `PainelArquivos` (arrastar e soltar, seletor, Salvar em…) e `PainelConfiguracoes` | Capturas 13 a 15 |
-| 21 com painel do anfitrião | Pronto (espera e pausa) | `PainelJogo` (mesas em carrossel, fila, ranking) | Captura 20 |
-| Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17 |
+| 21 com painel do anfitrião | Pronto (espera e pausa) | `PainelJogo` (mesas em carrossel, fila, ranking) | Captura 20; testes do JogoManagerService (espera e pausa) e a rodada de ponta a ponta (`AppE2ETests`) |
+| Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17; testes MetricsRich, METRICS e logger (67) e a sessão gravada nos testes de ponta a ponta |
 | Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | Faixa de aviso no palco (erro e permissão); a captura não pede permissão no Windows (`PermissaoConcedida`) | Capturas 06 (erro) e 21 (captura bloqueada); decisão 24 |
-| Menus enxutos | | Sem barra de menus: "Sobre o AulaCast" e "Mostrar pasta de dados no Explorador" no menu da janela (Alt+Espaço); Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I | Decisão 21 |
+| Menus enxutos | Não se aplica (só a tela) | Sem barra de menus: "Sobre o AulaCast" e "Mostrar pasta de dados no Explorador" no menu da janela (Alt+Espaço); Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I | Decisão 21; captura 09 (Sobre) |
 
 ## Testes do Swift portados
 Seções de `src/tests/aulacast-tests` e quantas verificações já têm equivalente em C#.
