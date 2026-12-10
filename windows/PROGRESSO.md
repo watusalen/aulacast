@@ -31,7 +31,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | Item | Núcleo | Windows | Observação |
 | :--- | :--- | :--- | :--- |
 | Transmissão: monitor ou janela, troca ao vivo | Contratos e regiões | `CapturaDeTelaService` (Windows.Graphics.Capture), vigia de 700 ms, janela fechada | Sonda: 5 quadros reais no CI |
-| Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) e regiões a tapar | Parte visível vira preto; o AulaCast sai pela afinidade de exibição | Decisões 12 e 14 |
+| Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) e regiões a tapar | Parte visível vira preto; o AulaCast sai pela afinidade de exibição; no Escolher tela, o cartão do app oculto esmaece com o olho riscado e o botão direito alterna | Decisões 12 e 14; captura 22 |
 | Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | Tamanho de saída e fps na captura; taxa ao vivo no Media Foundation | |
 | Sala de espera | Pronta (abre ao abrir o app, reabre sozinha) | O app abre a sala ao iniciar; chip "Sala aberta" e endereço na barra | Captura 01 |
 | Participantes com perfil | Pronto (lista por pessoa, perfil por nome) | `PainelParticipantes` e `PerfilDoParticipante` (onda, linha do tempo dos nomes) | Capturas 10 e 11 |
@@ -42,7 +42,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | `PainelArquivos` (arrastar e soltar, seletor, Salvar em…) e `PainelConfiguracoes` | Capturas 13 a 15 |
 | 21 com painel do anfitrião | Pronto (espera e pausa) | `PainelJogo` (mesas em carrossel, fila, ranking) | Captura 20 |
 | Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17 |
-| Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | Faixa de aviso no palco (erro e permissão); a captura não pede permissão no Windows (`PermissaoConcedida`) | Captura 06; decisão 24 |
+| Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | Faixa de aviso no palco (erro e permissão); a captura não pede permissão no Windows (`PermissaoConcedida`) | Capturas 06 (erro) e 21 (captura bloqueada); decisão 24 |
 | Menus enxutos | | Sem barra de menus: "Sobre o AulaCast" e "Mostrar pasta de dados no Explorador" no menu da janela (Alt+Espaço); Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I | Decisão 21 |
 
 ## Testes do Swift portados

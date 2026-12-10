@@ -57,6 +57,18 @@ internal static class Capturas
                 vm.CaptureDidReportError("A janela escolhida foi fechada. Escolha outra tela para continuar");
                 await Task.CompletedTask;
             });
+            await Cena("21-permissao", false, Aba.Apresentar, async (vm, cap, p) =>
+            {
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                cap.Recusar = true;
+                await vm.StartStream();
+            });
+            await Cena("22-app-oculto", true, Aba.Apresentar, (vm, cap, p) =>
+            {
+                cap.OcultarApp("excel.exe", "Excel");
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                return Task.CompletedTask;
+            }, aba => aba == Aba.Apresentar ? ApresentarComMiniaturas() : null);
             await Cena("07-ao-vivo-escuro", true, Aba.Chat, async (vm, cap, p) =>
             {
                 await vm.StartStream();

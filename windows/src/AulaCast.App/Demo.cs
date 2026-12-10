@@ -176,7 +176,13 @@ internal sealed class CapturaDeExemplo : ICapturaDeTela
     public CapturaDeExemplo() { selecionada = AvailableSources[2]; }
 
     public Task FetchAvailableSources() => Task.CompletedTask;
-    public Task StartCapture() { IsRecording = true; Mudou(nameof(IsRecording)); return Task.CompletedTask; }
+    /// A captura recusada como no Windows com a captura bloqueada (política da empresa): o recado de acesso negado.
+    public bool Recusar { get; set; }
+    public Task StartCapture()
+    {
+        if (Recusar) { ErrorMessage = PermissaoDeTela.MensagemNegada; return Task.CompletedTask; }
+        IsRecording = true; Mudou(nameof(IsRecording)); return Task.CompletedTask;
+    }
     public Task StopCapture() { IsRecording = false; Mudou(nameof(IsRecording)); return Task.CompletedTask; }
 }
 
