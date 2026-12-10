@@ -36,7 +36,13 @@ public sealed class PainelPrincipal : Grid
     private ImageSource? previaDaFonte;
     private Panel? telaDaImagem;
 
-    public Func<Aba, IPainelLateral>? CriarPainel { get; set; }
+    private Func<Aba, IPainelLateral>? criarPainel;
+    /// Quem monta cada área. Trocar refaz a área aberta (o inicializador roda depois do construtor).
+    public Func<Aba, IPainelLateral>? CriarPainel
+    {
+        get => criarPainel;
+        set { criarPainel = value; painelAtual = null; AtualizarTudo(); }
+    }
 
     public PainelPrincipal(Contexto ctx)
     {
