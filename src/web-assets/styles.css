@@ -2443,6 +2443,9 @@ input {
 }
 .aba-arquivos[aria-selected="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
 .painel-arquivos[hidden] { display: none; }
+/* Ocupa o resto do painel, como a lista fazia antes das abas: assim o "Nenhum arquivo ainda" fica
+   no meio, igual ao vazio da enquete e aos do app do anfitrião. */
+#filesReceivePane:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #uploadPane { display: flex; flex-direction: column; padding: 0 0 16px; overflow-y: auto; }
 .upload-zona {
   margin: 0 16px; padding: 16px; border-radius: 24px; border: 2px dashed var(--outline);
