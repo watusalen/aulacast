@@ -41,3 +41,10 @@ npm-debug.log*
 
 # Build cruzado para a segunda arquitetura (scripts/build-app.sh)
 .build-cruzado/
+
+# .NET (port para Windows)
+bin/
+obj/
+*.user
+.vs/
+TestResults/

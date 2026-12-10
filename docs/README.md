@@ -18,6 +18,9 @@ Itens **Proposto** ainda esperam aprovação do usuário.
 | [03-historias-de-usuario.md](03-historias-de-usuario.md) | US-01..US-16 |
 | [04-arquitetura-e-design.md](04-arquitetura-e-design.md) | Componentes, protocolo WebSocket, medições, limite de escala (4.1.1), estrutura de arquivos |
 | [padroes.md](padroes.md) | Padrões de projeto presentes no código |
+| [desenvolvimento.md](desenvolvimento.md) | Compilar, testar, empacotar e publicar o app de Mac |
+| [port-windows.md](port-windows.md) | Port para Windows: mapa Mac → Windows, fases e riscos |
+| [sobre-o-desenvolvimento.md](sobre-o-desenvolvimento.md) | Relato do desenvolvimento em pair programming com IA |
 
 ## Itens criados ou alterados na sincronização de 14/10/2026
 - **RF-17** Compartilhamento de Arquivos (renumerado; era um segundo RF-16).
@@ -46,3 +49,4 @@ Nunca se apaga um ADR: quando a decisão muda, cria-se outro e o antigo fica "Su
 | [ADR-011](adr/ADR-011-enquete.md) | Enquete: um voto por pessoa, anônima ou nominal, totais só a quem votou, CSV ao fim | Proposto |
 | [ADR-012](adr/ADR-012-enquete-atravessa-o-inicio-da-transmissao.md) | A enquete aberta atravessa o início da transmissão; contagem por pessoa | Proposto |
 | [ADR-013](adr/ADR-013-jogo-de-21-e-envio-de-arquivos.md) | Jogo de 21 na sala de espera e envio de arquivos do participante | Proposto |
+| [ADR-014](adr/ADR-014-port-windows-dotnet.md) | Port para Windows em C#/.NET 8, na pasta `windows/`, núcleo testado no Linux | Proposto |
