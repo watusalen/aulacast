@@ -58,6 +58,17 @@ jobs:
         run: python -m pip install --quiet pillow
       - uses: microsoft/setup-msbuild@v2
 
+      - name: Sonda (captura de tela, H.264 e JPEG num Windows de verdade)
+        shell: pwsh
+        run: dotnet run --project windows/tools/AulaCast.Sonda -c Release -- "${{ github.workspace }}\saida\sonda"
+
+      - name: Guardar a sonda
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonda
+          path: saida/sonda
+
       - name: Compilar o app (exe solto, para as capturas)
         run: >
           msbuild windows/src/AulaCast.App/AulaCast.App.csproj /restore /m /v:minimal

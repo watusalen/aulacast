@@ -112,6 +112,8 @@ public interface ICodificadorH264
     (int Fps, int TaxaBps)? Aplicado { get; }
     void ForceNextKeyFrame();
     void Encode(QuadroDeTela quadro);
+    /// Solta o quadro retido e o relógio (fim de sessão do empacotador).
+    void Reset() { }
 }
 
 /// Anúncio do serviço na rede (Bonjour no Mac, `ServiceAdvertiserProtocol`).

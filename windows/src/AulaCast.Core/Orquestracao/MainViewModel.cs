@@ -193,6 +193,7 @@ public sealed partial class MainViewModel : Observavel,
         h264EncoderService.OutputReceiver = fmp4Packager.DidReceiveAccessUnit;
         h264EncoderService.FramesPerSecond = captureService.FrameRate;
         fmp4Packager.OutputReceiver = DidReceiveFragment;
+        fmp4Packager.OnReset = () => h264EncoderService.Reset();
         ServerService.OnVideoViewerNeedsKeyFrame = () => h264EncoderService.ForceNextKeyFrame();
         ServerService.ChatObserver = this;
         ServerService.PresenceObserver = this;
