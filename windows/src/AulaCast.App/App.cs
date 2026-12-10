@@ -37,8 +37,15 @@ public sealed class App : Application, IXamlMetadataProvider
         }
 
         var servicos = Servicos.Reais();
-        janela = new JanelaPrincipal(servicos.Vm, servicos.Captura);
+        janela = new JanelaPrincipal();
+        janela.Ligar(Contextos.Real(servicos, janela));
         janela.Activate();
+        // A janela do AulaCast fica fora da transmissão (a menos que o anfitrião ligue a opção).
+        servicos.Captura.AtualizarAfinidade();
+        SobreJanela.AoAbrir = servicos.Captura.AtualizarAfinidade;
+        _ = servicos.Captura.FetchAvailableSources();
+        // Sala de espera: servidor e nome na rede sobem com o app, não com a transmissão.
+        servicos.Vm.AbrirSala();
     }
 
     /// A fila da tela do núcleo passa a ser a do WinUI (antes de criar o view model).

@@ -147,7 +147,7 @@ public sealed class CapturaDeTelaService : Observavel, ICapturaDeTela, IDisposab
         FontesDeCaptura.Janelas(incluirMinimizadas: true).Where(j => j.Pid == (uint)Environment.ProcessId).Select(j => j.Hwnd);
 
     /// Fica fora da captura quando o anfitrião não liberou, mas nunca quando a janela escolhida é a
-    /// dele mesmo (senão a turma veria só preto).
+    /// dele mesmo (senão os participantes veriam só preto).
     public void AtualizarAfinidade()
     {
         try
