@@ -282,7 +282,14 @@ public class Clicavel : Grid
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
         PointerEntered += (_, _) => { sobre = true; Atualizar(); };
         PointerExited += (_, _) => { sobre = false; apertado = false; Atualizar(); };
-        PointerPressed += (_, e) => { apertado = true; Atualizar(); };
+        // Só o botão esquerdo clica (toque e caneta também). O direito fica para o menu de contexto: tratá-lo
+        // como clique escolhia o cartão e redesenhava o painel antes de o menu abrir.
+        PointerPressed += (_, e) =>
+        {
+            if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            apertado = true;
+            Atualizar();
+        };
         PointerReleased += (_, e) =>
         {
             var era = apertado;
