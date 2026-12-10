@@ -1,0 +1,8 @@
+<Project>
+  <!-- Vale para todos os projetos do port: C# atual, nulos verificados. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

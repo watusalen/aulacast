@@ -13,6 +13,8 @@ assina e envia; os certificados ficam no Mac dele.
   escreve o `Info.plist`), `scripts/gerar-dmg.sh` (instalador fora da loja).
 - **Entitlements e privacidade:** `scripts/AulaCast.entitlements`, `scripts/PrivacyInfo.xcprivacy`.
 - **Índice dos demais documentos:** `docs/README.md` (requisitos, casos de uso, arquitetura, ADRs).
+- **Compilar e testar o app de Mac:** `docs/desenvolvimento.md`.
+- **Port para Windows (C#/.NET 8, ADR-014):** `docs/port-windows.md` e `windows/CLAUDE.md`.
 
 ## O que o titular da conta precisa ter
 App ID com Bundle ID explícito, certificados `Apple Distribution` e `Mac Installer Distribution`
@@ -54,8 +56,8 @@ ausente).
 
 ## Testes (rodar só o necessário)
 ```bash
-cd src && swift run AulaCastTestRunner          # modo core: 381 testes, rápido
-cd src/web-assets && node --test "tests/*.test.js"   # cliente web: 240 testes (precisa Node recente, v22 ou mais)
+cd src && swift run AulaCastTestRunner          # modo core: 598 testes, rápido
+cd src/web-assets && node --test "tests/*.test.js"   # cliente web: 291 testes (precisa Node recente, v22 ou mais)
 ```
 O modo `--tudo` do Swift sobe portas reais e o codificador de hardware; só rodar se for preciso.
 

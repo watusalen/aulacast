@@ -1,0 +1,44 @@
+# Port para Windows (docs/port-windows.md). O núcleo roda no Linux e no Windows; o app de Windows,
+# quando existir, compila só na máquina Windows. A página do participante é a mesma dos dois apps,
+# por isso os testes dela também rodam aqui.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", "src/web-assets/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", "src/web-assets/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nucleo:
+    name: Núcleo (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Testes do núcleo
+        working-directory: windows
+        run: dotnet test tests/AulaCast.Core.Tests --nologo
+
+  pagina:
+    name: Página do participante
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Testes do cliente web
+        working-directory: src/web-assets
+        run: node --test tests/*.test.js
