@@ -141,6 +141,11 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
     sem consentimento para o próprio app. O app usa `PermissaoConcedida`, e a faixa de permissão só aparece se a captura
     falhar com o recado de acesso negado (ex.: política da empresa). A faixa de erro é a mesma do Mac.
 
+25. Posse das amostras do H.264: o `ProcessOutput` do Vortice devolve a amostra num objeto C# novo, mesmo quando ela é a
+    que o app passou. Comparar por referência liberava a mesma amostra duas vezes, e o app caía uns 30 s depois de
+    iniciar a transmissão (achado no primeiro teste num PC real). A comparação é pelo ponteiro nativo, e a sonda ganhou
+    a resistência (900 quadros), que derrubava o processo antes da correção.
+
 ## Bloqueios
 Nenhum item da paridade ficou impossível no Windows. O que não dá para provar no CI (sem rede Wi-Fi, sem segundo monitor,
 sem pessoa olhando) está na lista abaixo.

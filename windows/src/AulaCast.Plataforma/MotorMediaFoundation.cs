@@ -184,7 +184,9 @@ public sealed class MotorMediaFoundation : IMotorH264
             }
             finally
             {
-                if (dados.Sample != null && !ReferenceEquals(dados.Sample, nossa)) dados.Sample.Dispose();
+                // O Vortice devolve a amostra num objeto C# novo, mesmo quando ela é a nossa: comparar o
+                // ponteiro nativo, senão a mesma amostra é liberada duas vezes e a memória se corrompe.
+                if (dados.Sample != null && (nossa == null || dados.Sample.NativePointer != nossa.NativePointer)) dados.Sample.Dispose();
                 nossa?.Dispose();
                 dados.Events?.Dispose();
             }

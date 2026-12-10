@@ -76,6 +76,29 @@ try
 }
 catch (Exception e) { Log($"h264: erro {e}"); falhou = true; }
 
+// Resistência: um minuto de vídeo a 15 fps. Um erro na posse das amostras da Media Foundation (liberar
+// duas vezes) só derruba o processo depois de centenas de quadros; os 45 acima não bastam.
+try
+{
+    using var h264 = new CodificadorH264(() => new MotorMediaFoundation(), sincrono: true) { FramesPerSecond = 15 };
+    long bytes = 0;
+    var saidas = 0;
+    h264.OutputReceiver = u => { bytes += u.Data.Length; saidas++; };
+    h264.OnFalha = e => Log($"h264 resistência falha: {e}");
+    var imagens = Enumerable.Range(0, 8).Select(n => Sintetica(1280, 720, n)).ToList();
+    const int total = 900;
+    for (var i = 0; i < total; i++)
+    {
+        var img = imagens[i % imagens.Count];
+        h264.Encode(new QuadroDeTela(img.Largura, img.Altura, TimeSpan.FromSeconds(i / 15.0), img));
+        if (i % 150 == 0) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+    }
+    var ok = saidas >= total - 5;
+    Log($"h264 resistência: {(ok ? "ok" : "erro")} quadros={total} saídas={saidas} bytes={bytes}");
+    falhou |= !ok;
+}
+catch (Exception e) { Log($"h264 resistência: erro {e}"); falhou = true; }
+
 Log($"modelo do PC: {InformacoesDoPC.Modelo()}");
 Log($"wifi: {(InformacoesDoPC.Wifi() is { } w ? string.Join(", ", w) : "nenhum")}");
 var atividade = new AtividadeDoSistema();
