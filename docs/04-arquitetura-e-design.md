@@ -378,10 +378,11 @@ Prazos e regras da mesa (constantes de `JogoManagerService`):
 | Pagamento | blackjack paga 3:2; empate devolve a aposta |
 
 **Do servidor para o participante: `GAME_STATE`.** É o retrato do jogo **visto por uma pessoa**.
-Vai só a conexões identificadas, e a todas as conexões da pessoa:
-- logo depois do `IDENTIFY` aceito (jogo ligado ou não);
-- em resposta a cada `GAME_*` dela;
-- quando algo muda na mesa ou na fila dela (aposta, carta, vez, prazo, fim da rodada);
+Vai só a conexões identificadas:
+- logo depois do `IDENTIFY` aceito (jogo ligado ou não), só à conexão que se identificou;
+- em resposta a cada `GAME_*`, só à conexão que o mandou (inclusive nas recusas em silêncio);
+- quando algo muda na mesa ou na fila da pessoa (aposta, carta, vez, prazo, fim da rodada), a
+  todas as conexões identificadas dela;
 - a todos os identificados, quando o anfitrião liga ou desliga o jogo, a transmissão começa ou
   é retomada (o jogo acaba, sem penalidade, e a aposta de mão não resolvida volta ao saldo), ou a
   transmissão para (o jogo volta ligado).
@@ -456,9 +457,9 @@ Campos do payload:
   `lugares` (quantas a mesa precisa).
 - `podeVoltar` (`true`) e `penalidade` (`25`, em %): só para quem saiu da mesa com o lugar
   guardado.
-- `saldo` e `ganhos` (int): pontos da pessoa e saldo de ganhos e perdas na aula. Só existem
-  depois do primeiro `GAME_JOIN` da aula.
-- `ranking.top`: até 3 linhas `{posicao, nome, ganhos, voce}`, de quem mais ganhou na aula. Só
+- `saldo` e `ganhos` (int): pontos da pessoa e saldo de ganhos e perdas na sessão (zeram quando o
+  anfitrião fecha a sala). Só existem depois do primeiro `GAME_JOIN` da sessão.
+- `ranking.top`: até 3 linhas `{posicao, nome, ganhos, voce}`, de quem mais ganhou na sessão. Só
   entra quem apostou em alguma rodada; empate divide a posição (1, 1, 3).
   `ranking.voce` (`{posicao, ganhos}`) só vem se a pessoa está no ranking; `ranking.total` é
   quantas pessoas estão nele.
@@ -723,7 +724,7 @@ pretendido. O port de Windows segue o Mac até alguém decidir; cada item mudado
 9. **Estado `saiu` sem uso.** `Assento.Estado.saiu` existe, e o `resolver` e a tela do anfitrião
    o tratam, mas nada atribui esse estado: quem sai durante a vez fica `parou` (e a mão enfrenta
    a banca). O valor pode aparecer em `GAME_STATE.mesa.assentos[].estado`?
-10. **`STREAM_ENDED.reason` com título de janela.** Quando a captura cai, o motivo vai à turma como
+10. **`STREAM_ENDED.reason` com título de janela.** Quando a captura cai, o motivo vai aos participantes como
     foi mostrado ao anfitrião, e o próprio código evita gravá-lo no arquivo da sessão porque ele
     pode citar o título de uma janela. Mandá-lo aos participantes é intencional?
 11. **Booleano em `EVENT.dados`.** O servidor aceita, mas o navegador (`limparDados`) só manda
