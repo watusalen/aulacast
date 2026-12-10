@@ -69,7 +69,7 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 | Seções 3, 5 e 6 página (traversal, ícone) | 9 | 12 | mais `%5C` e nome com acento |
 | Seções 4, 8, 11, 15, 20, 30 rede e WebSocket real | ~45 | ~45 | com `ClientWebSocket` (cliente independente) e porta 0 |
 | Seções 34 e 35 empacotador fMP4 | 14 | 16 | |
-| Seção 18 endereço para a turma | 8 | 8 | mais 2 casos do Windows (Wi-Fi e cabo pelo tipo) |
+| Seção 18 endereço para os participantes | 8 | 8 | mais 2 casos do Windows (Wi-Fi e cabo pelo tipo) |
 | Seções 23 e 25 arquivos e downloads | 16 | 16 | |
 | RecebimentoTests | 19 | 19 | mais o envio de ponta a ponta |
 | MainViewModel: seções 1, 10, 13, 20, 21, 23, 25-29, SalaDeEspera, PermissaoDeTela, PerfilChamada (VM), Enquete (VM), Recebidos (VM) | ~150 | ~150 | dublês iguais aos do `TestDoubles.swift`; esperas trocadas por `await` |
