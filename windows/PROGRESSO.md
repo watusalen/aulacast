@@ -25,7 +25,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | 2. Núcleo | Pronto: modelos, gerenciadores e a orquestração (`MainViewModel` em `Orquestracao/`, com contratos para captura, codificadores, mDNS, atividade e permissão) |
 | 3. Servidor | Pronto no núcleo: HTTP/WebSocket sobre sockets, página, vídeo MJPEG e fMP4, arquivos nos dois sentidos, métricas da sessão; testes de ponta a ponta com `ClientWebSocket` e `HttpClient` |
 | 4. Vídeo e rede no Windows | Pronta em `AulaCast.Plataforma` (captura, H.264 do Media Foundation, JPEG, miniaturas, sono, Wi-Fi) e no núcleo (mDNS, codificador H.264, imagem). Provada no CI pela sonda (`windows/tools/AulaCast.Sonda`): captura real do monitor, MP4 e JPEG salvos como artefato `sonda` |
-| 5. App (telas, MSIX) | Em andamento: janela principal (palco, barra, painel), Escolher tela, Chat, Ferramentas, Participantes, perfil, Arquivos (meus e recebidos), Configurações, aviso (snackbar), Qualidade, Sobre e menu da janela prontos, com captura no CI (`--capturas`). Enquetes (início, formulário, detalhe, quem votou) e Vinte-e-um prontos |
+| 5. App (telas, MSIX) | Pronta: janela principal (palco, barra, painel), Escolher tela, Chat, Ferramentas, Participantes, perfil, Arquivos (meus e recebidos), Configurações, aviso (snackbar), Qualidade, Sobre e menu da janela prontos, com captura no CI (`--capturas`). Enquetes (início, formulário, detalhe, quem votou) e Vinte-e-um prontos |
 
 ## Paridade com o Mac
 | Item | Núcleo | Windows | Observação |
