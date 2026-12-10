@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pacote MSIX (fase 5). A assinatura da loja fica fora do repositório: o CI gera um pacote de teste
-     sem assinatura. O Publisher aqui é provisório até a conta da Microsoft Store existir. -->
+<!-- Pacote MSIX (fase 5). A identidade é a do app reservado no Partner Center (Identidade do produto);
+     a Microsoft Store assina o pacote no envio. O CI gera um pacote sem assinatura, para enviar à loja. -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -8,11 +8,11 @@
   xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
   IgnorableNamespaces="uap rescap desktop2">
 
-  <Identity Name="AulaCast" Publisher="CN=AulaCast" Version="1.0.0.0" />
+  <Identity Name="MatusalenAlves.AulaCast" Publisher="CN=C42C833A-A4F5-4DF7-A2DF-B7DF50D4254B" Version="1.0.0.0" />
 
   <Properties>
     <DisplayName>AulaCast</DisplayName>
-    <PublisherDisplayName>AulaCast</PublisherDisplayName>
+    <PublisherDisplayName>Matusalen Alves</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
