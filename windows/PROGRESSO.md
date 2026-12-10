@@ -42,7 +42,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | `PainelArquivos` (arrastar e soltar, seletor, Salvar em…) e `PainelConfiguracoes` | Capturas 13 a 15 |
 | 21 com painel do anfitrião | Pronto (espera e pausa) | `PainelJogo` (mesas em carrossel, fila, ranking) | Captura 20 |
 | Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17 |
-| Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | | |
+| Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | Faixa de aviso no palco (erro e permissão); a captura não pede permissão no Windows (`PermissaoConcedida`) | Captura 06; decisão 24 |
 | Menus enxutos | | Sem barra de menus: "Sobre o AulaCast" e "Mostrar pasta de dados no Explorador" no menu da janela (Alt+Espaço); Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I | Decisão 21 |
 
 ## Testes do Swift portados
@@ -136,8 +136,25 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 23. Diálogos: o `.alert` e a `.sheet` do Mac são nativos; no Windows viram `ContentDialog` com fundo, cantos e cores
     do M3. As cartas do 21 usam a fonte do sistema (Segoe UI), como o Mac usa a dele (SF).
 
+24. Permissão de tela: o Windows não tem o pedido de "Gravação de tela" do macOS; `Windows.Graphics.Capture` funciona
+    sem consentimento para o próprio app. O app usa `PermissaoConcedida`, e a faixa de permissão só aparece se a captura
+    falhar com o recado de acesso negado (ex.: política da empresa). A faixa de erro é a mesma do Mac.
+
 ## Bloqueios
-Nenhum por enquanto.
+Nenhum item da paridade ficou impossível no Windows. O que não dá para provar no CI (sem rede Wi-Fi, sem segundo monitor,
+sem pessoa olhando) está na lista abaixo.
 
 ## O que só o titular pode fazer
-(preenchido ao longo do trabalho)
+- **Conta da Microsoft Store:** registrar o app no Partner Center e trocar o `Publisher` do `Package.appxmanifest`
+  (hoje `CN=AulaCast`, provisório) e o nome reservado pelos da conta.
+- **Assinatura:** o MSIX do CI não tem assinatura de loja. Para instalar fora da loja, assinar com um certificado próprio
+  (fora do repositório, por variável de ambiente ou no cofre do CI); para a loja, a Microsoft assina no envio.
+- **Teste numa máquina Windows real (10 e 11):**
+  - transmitir para celulares na mesma rede Wi-Fi, por `aulacast.local` e pelo IP;
+  - aceitar o aviso do Firewall do Windows na primeira abertura (porta 80, reserva na 8080);
+  - dois monitores, troca de tela ao vivo, janela fechada no meio da transmissão, apps ocultos;
+  - codificador de hardware (Intel, AMD, NVIDIA) e a reserva em MJPEG;
+  - arquivos nos dois sentidos, lista de presença e métricas em `Documentos\AulaCast`;
+  - teclado, foco e leitor de tela (Narrador) nos componentes M3;
+  - comparar lado a lado com o Mac (as capturas do CI são a primeira conferência).
+- **Revisar e fazer o merge do PR** (esta tarefa não faz merge).
