@@ -16,6 +16,9 @@ internal static class Capturas
         var log = Path.Combine(pasta, "capturas.log");
         try
         {
+            var fontes = Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts");
+            File.AppendAllText(log, "fontes: " + (Directory.Exists(fontes) ? string.Join(", ", Directory.GetFiles(fontes).Select(Path.GetFileName)) : "pasta ausente") + "\n");
+            File.AppendAllText(log, "pri: " + File.Exists(Path.Combine(AppContext.BaseDirectory, "resources.pri")) + "\n");
             var janela = new JanelaPrincipal(null, null);
             janela.Activate();
             await Task.Delay(1500);

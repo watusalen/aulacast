@@ -474,7 +474,9 @@ public class ServidorTests
         var (h, c) = Handler();
         var con = await Entrar(h);
         con.Chegar(WebSocketFrameEncoder.TextFrame("sem máscara"));
-        await Esperar(() => c.Saidas.Count == 1);
+        // O fechamento sai antes de a conexão ser cancelada: espera as duas coisas.
+        await Esperar(() => c.Saidas.Count == 1 && con.Cancelada);
+        Assert.Single(c.Saidas);
         Assert.True(con.Cancelada);
     }
 

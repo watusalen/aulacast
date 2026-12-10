@@ -35,18 +35,6 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
-      <!-- Os participantes chegam pela rede local: página e vídeo (TCP 80, reserva 8080) e o nome
-           aulacast.local (mDNS, UDP 5353). Sem isto o Windows bloquearia as conexões de entrada. Todos os
-           perfis de rede: o Wi-Fi de uma sala costuma ser classificado como público (decisão 18). -->
-      <Extensions>
-        <desktop2:Extension Category="windows.firewallRules">
-          <desktop2:FirewallRules Executable="AulaCast.exe">
-            <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="80" LocalPortMax="80" Profile="all" />
-            <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="8080" LocalPortMax="8080" Profile="all" />
-            <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="5353" LocalPortMax="5353" Profile="all" />
-          </desktop2:FirewallRules>
-        </desktop2:Extension>
-      </Extensions>
     </Application>
   </Applications>
 
@@ -55,4 +43,17 @@
     <Capability Name="privateNetworkClientServer" />
     <Capability Name="internetClientServer" />
   </Capabilities>
+
+  <!-- Os participantes chegam pela rede local: página e vídeo (TCP 80, reserva 8080) e o nome
+       aulacast.local (mDNS, UDP 5353). Sem isto o Windows bloquearia as conexões de entrada. Todos os
+       perfis de rede: o Wi-Fi de uma sala costuma ser classificado como público (decisão 18). -->
+  <Extensions>
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="AulaCast.exe">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="80" LocalPortMax="80" Profile="all" />
+        <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="8080" LocalPortMax="8080" Profile="all" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="5353" LocalPortMax="5353" Profile="all" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
 </Package>

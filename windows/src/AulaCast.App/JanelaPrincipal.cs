@@ -60,11 +60,22 @@ public static class Amostra
             new Botao("Iniciar transmissão", () => { }, "play_arrow", altura: 48),
             new Botao("Encerrar transmissão", () => { }, "stop", VarianteDoBotao.Perigo, 48, 140),
             new Botao("Escolher tela", () => { }, "present_to_all", VarianteDoBotao.Tonal));
+        // Diagnóstico das fontes no exe solto: ms-appx, caminho absoluto e URI de arquivo.
+        var pasta = Path.Combine(AppContext.BaseDirectory, "Assets", "Fonts");
+        var formas = Ui.Coluna(4);
+        foreach (var (rotulo, fonte) in new[]
+        {
+            ("ms-appx", "ms-appx:///Assets/Fonts/AulaCastIcones.ttf#AulaCast Icones"),
+            ("caminho", Path.Combine(pasta, "AulaCastIcones.ttf") + "#AulaCast Icones"),
+            ("file", new Uri(Path.Combine(pasta, "AulaCastIcones.ttf")).AbsoluteUri + "#AulaCast Icones"),
+        })
+            formas.Children.Add(Ui.Linha(8, Ui.Texto(rotulo, Tipo.BodyMedium),
+                new TextBlock { Text = char.ConvertFromUtf32(0xE0DF) + char.ConvertFromUtf32(0xE0C9), FontSize = 24, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(fonte) }));
         var tipos = Ui.Coluna(4);
         foreach (var t in Enum.GetValues<Tipo>()) tipos.Children.Add(Ui.Texto($"{t}: O que os participantes vão ver", t));
         var conteudo = Ui.Coluna(20,
             Ui.Texto("AulaCast", Tipo.DisplaySmall),
-            icones, cheios, botoes,
+            formas, icones, cheios, botoes,
             new LinhaDeAlternancia("Mostrar o AulaCast na transmissão", false, _ => { }, "O painel fica de fora por padrão"),
             new LinhaDeAlternancia("Chat liberado", true, _ => { }, icone: "chat"),
             tipos);
