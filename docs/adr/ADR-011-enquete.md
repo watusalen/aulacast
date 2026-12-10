@@ -1,6 +1,7 @@
 # ADR-011: Enquete (votação rápida dos participantes)
 
 - **Status:** Proposto (implementado na branch `integracao-teste`; **sem teste em navegador nem rede reais**)
+- **Substituído em parte por:** ADR-012 (a enquete aberta não é mais encerrada quando a transmissão começa)
 - **Relaciona:** RF-22, UC-12, US-16, ADR-005 (identidade por pessoa), ADR-006 (dados ficam no Mac), ADR-008 (vocabulário), ADR-010 (sala de espera)
 
 ## Contexto
@@ -9,7 +10,7 @@ O anfitrião quer perguntar algo à turma durante a aula (ou na espera) e ver as
 ## Decisão
 - **Tipos e limites:** escolha única ou múltipla; pergunta de até 140 caracteres; 2 a 6 opções de até 60; textos aparados; opções distintas (sem diferenciar caixa). Voto de múltipla escolha: de 1 a N opções.
 - **Privacidade:** o anfitrião escolhe por enquete "Votos anônimos" (padrão desligado = nominal: ele vê quem votou em quê). O participante nunca vê o voto de ninguém: vê os totais só **depois de votar** (ao vivo) ou, com a enquete encerrada, todos veem. Sem limite de tempo e sem opção de "totais ao vivo" (sempre ao vivo para quem votou).
-- **Uma aberta por vez:** abrir outra encerra a anterior (o anfitrião é avisado no painel; os participantes recebem o resultado dela). Encerradas ficam no histórico da transmissão.
+- **Várias abertas ao mesmo tempo (até 5):** abrir outra NÃO encerra a anterior. Cada enquete tem os próprios votos, o próprio resultado e o próprio encerramento (botão em cada uma, com confirmação). O `CONNECTED` leva `polls` (todas as abertas, ou só a última encerrada) e `poll` (a mais nova, para quem só conhece uma). Encerradas ficam no histórico da transmissão.
 - **Um voto por pessoa:** a identidade é a do `AttendanceLedger.pessoaId(clientId:)` (ADR-005): quem o ledger reconhece como a mesma pessoa (mesmo IP, ou o mesmo nome de quem já saiu) conta uma vez, em quantos navegadores abrir. Duas pessoas ao mesmo tempo com IPs diferentes e o mesmo nome (homônimos) são **dois votos**; duas pessoas atrás do mesmo IP dividem **um voto**. Se o ledger funde duas pessoas depois que ambas votaram, o `EnqueteManagerService` reata o voto pelo `idAtual` (mapa `fusoes` do ledger) e vale o mais recente. Pode trocar o voto até o anfitrião encerrar (a troca substitui). Quem não se identificou não vota.
 - **Ciclo de vida:** pode abrir na sala de espera ou ao vivo. **Pausar não mexe**; parar a transmissão (`stopStream`), a queda da captura (`captureDidStopUnexpectedly`) e **o início de uma transmissão** encerram a aberta (a enquete aberta na sala de espera fecha quando a transmissão começa, com o aviso "A enquete foi encerrada porque a transmissão começou" no painel e `POLL_CLOSED` normal aos participantes: o `ledger.reset()` daria id novo a quem saiu e voltou, e votar de novo). Ao começar, o retrato do `CONNECTED` é limpo (quem entra na transmissão seguinte não recebe o resultado da anterior); as encerradas seguem no histórico para o CSV. Fechar a sala de propósito também encerra a aberta e grava o CSV. O estado vive no ViewModel, que sobrevive às transmissões com a sala aberta; se a sala reabre, o retrato volta ao servidor.
 - **Arquitetura:** `EnqueteManagerService` (puro, sem rede: regras, voto, histórico), `Enquete` (dados, contas e payloads do fio), `EnqueteCSV`/`EnqueteWriter` (como `ChamadaCSV`), `MainViewModel+Enquete` (liga manager, servidor e tela), `EnquetePanelView` (quinta aba "Enquete"; ícone `radio_button_checked`, porque a fonte reduzida não tem "poll"). Web: `poll-panel.js`.
@@ -36,3 +37,9 @@ O anfitrião quer perguntar algo à turma durante a aula (ou na espera) e ver as
 - Totais para todos desde a abertura: induz o voto pelo que a maioria faz; descartado.
 - Tempo limite e "totais ao vivo" ligável: o protótipo tinha; removidos para simplificar.
 - Enquete como mensagem de chat: perde estado, voto e histórico.
+
+## Acessibilidade e Material Design 3 (revisão)
+
+Uma revisão de design (Mac e navegador) e de código apontou e corrigiu: opções de voto com 48 px, controle de 20 px, borda de 3:1 e seleção com borda de 2 px; grupo de opções como `radiogroup`/`group` rotulado pela pergunta; barras com `role="progressbar"` e `aria-valuetext`; região `role="status"` que anuncia nova enquete, voto enviado e encerramento; foco devolvido ao título depois de votar, mudar o voto ou encerrar; marca "✓ Seu voto" além da cor; chips de tipo também para o participante; botão de envio fixo no rodapé. No Mac: campos com foco de 2 pt, estado e texto de erro junto do campo (que some ao editar), contadores nas opções, interruptor M3 com trilho primário, rótulos de acessibilidade, confirmação ao encerrar e respeito a "reduzir movimento".
+
+O nome da aba é "Enquetes" no Mac (lista de realizadas) e "Enquete" no navegador (o participante vê as abertas empilhadas, a mais nova primeiro); a diferença é intencional. Fica fora de escopo o anfitrião decidir quando o resultado aparece (como no Meet e no Slido).

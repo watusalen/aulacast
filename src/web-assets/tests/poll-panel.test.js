@@ -12,6 +12,7 @@ function criarElemento(tag = 'div') {
     appendChild(f) { el.filhos.push(f); },
     removeChild(f) { el.filhos.splice(el.filhos.indexOf(f), 1); },
     setAttribute(n, v) { el.attrs[n] = v; },
+    focus() { globalThis.focado = el; },
     addEventListener(e, fn) { (el.listeners[e] ||= []).push(fn); },
     dispatch(e) { (el.listeners[e] || []).forEach((fn) => fn()); }
   };
@@ -60,8 +61,7 @@ test('Aberta e sem voto: opções, botão desligado até escolher, sem totais, e
   painel.aoAbrir(abertura());
   assert.deepStrictEqual(novidades, [['aberta', 'Qual linguagem?']]);
   assert.ok(textos().includes('Qual linguagem?'));
-  assert.ok(textos().includes('O anfitrião vê quem votou'));
-  assert.ok(textos().includes('Marque uma'));
+  assert.ok(!textos().includes('O anfitrião vê quem votou') && !textos().includes('Marque uma'), 'sem avisos: o participante só vota');
   assert.strictEqual(achar('poll-opcao').length, 3);
   assert.strictEqual(achar('poll-barra').length, 0, 'quem não votou não vê totais');
   assert.strictEqual(botao('Enviar voto').disabled, true);
@@ -74,7 +74,7 @@ test('Escolha única: marcar outra troca a seleção; envia POLL_VOTE com uma op
   assert.strictEqual(radios()[0].attrs.type, 'radio');
   radios()[0].dispatch('change');
   radios()[2].dispatch('change');
-  assert.deepStrictEqual(painel.rascunho, ['o2']);
+  assert.deepStrictEqual(painel.enquete.rascunho, ['o2']);
   botao('Enviar voto').dispatch('click');
   assert.deepStrictEqual(enviadas, [{ type: 'POLL_VOTE', payload: { id: 'p1', options: ['o2'] } }]);
 });
@@ -84,11 +84,11 @@ test('Múltipla escolha: caixas de seleção acumulam e desmarcam', () => {
   painel.aoAbrir(abertura({ multiple: true }));
   const caixas = () => todos(raiz).filter((n) => n.tag === 'input');
   assert.strictEqual(caixas()[0].attrs.type, 'checkbox');
-  assert.ok(textos().includes('Marque uma ou mais'));
+  assert.ok(!textos().includes('Marque uma ou mais'));
   caixas()[0].dispatch('change');
   caixas()[1].dispatch('change');
   caixas()[0].dispatch('change');
-  assert.deepStrictEqual(painel.rascunho, ['o1']);
+  assert.deepStrictEqual(painel.enquete.rascunho, ['o1']);
   caixas()[2].dispatch('change');
   botao('Enviar voto').dispatch('click');
   assert.deepStrictEqual(enviadas[0].payload.options, ['o1', 'o2']);
@@ -108,7 +108,7 @@ test('Depois de votar: confirmação, barras ao vivo e Mudar meu voto', () => {
 
   // Resultado de outro voto não derruba quem está editando o próprio.
   botao('Mudar meu voto').dispatch('click');
-  assert.deepStrictEqual(painel.rascunho, ['o1']);
+  assert.deepStrictEqual(painel.enquete.rascunho, ['o1']);
   painel.aoReceberResultado({ id: 'p1', totals: { o0: 2, o1: 3, o2: 0 }, voters: 5 });
   assert.ok(botao('Salvar novo voto'), 'continua editando');
   painel.marcar('o0');
@@ -169,13 +169,38 @@ test('Retrato do CONNECTED: sem novidade; aberta sem totais; reconexão preserva
   assert.ok(textos().includes('Nenhuma enquete agora'));
 });
 
-test('Nova enquete substitui a anterior e limpa o rascunho', () => {
-  const { painel } = novo();
+test('Várias enquetes abertas: cada uma com o próprio voto; abrir outra não apaga a anterior', () => {
+  const { painel, enviadas } = novo();
   painel.aoAbrir(abertura());
-  painel.marcar('o1');
+  painel.marcar('o1', 'p1');
   painel.aoAbrir(abertura({ id: 'p2', question: 'Outra?' }));
-  assert.deepStrictEqual(painel.rascunho, []);
-  assert.ok(textos().includes('Outra?'));
+  assert.strictEqual(painel.enquetes.length, 2);
+  assert.ok(textos().includes('Qual linguagem?') && textos().includes('Outra?'), 'as duas aparecem');
+  assert.deepStrictEqual(painel.alvo('p1').rascunho, ['o1'], 'o rascunho da primeira fica');
+  painel.marcar('o2', 'p2');
+  painel.enviarVoto('p2');
+  assert.deepStrictEqual(enviadas.at(-1), { type: 'POLL_VOTE', payload: { id: 'p2', options: ['o2'] } });
+  painel.aoReceberResultado({ id: 'p2', totals: { o2: 1 }, voters: 1 });
+  assert.deepStrictEqual(painel.alvo('p2').meu, ['o2']);
+  assert.deepStrictEqual(painel.alvo('p1').meu, [], 'o voto de uma não vale na outra');
+  painel.aoEncerrar({ id: 'p1', totals: {}, voters: 0 });
+  assert.strictEqual(painel.alvo('p1').aberta, false);
+  assert.strictEqual(painel.alvo('p2').aberta, true, 'encerrar uma deixa a outra aberta');
+});
+
+test('CONNECTED.polls restaura todas as abertas e reenvia só os votos guardados', () => {
+  const { painel, enviadas } = novo();
+  painel.aoAbrir(abertura());
+  painel.marcar('o0', 'p1'); painel.enviarVoto('p1');
+  painel.aoReceberResultado({ id: 'p1', totals: { o0: 1 }, voters: 1 });
+  painel.aplicarRetrato(null, [
+    { ...abertura({ id: 'p2', question: 'Outra?' }), state: 'open' },
+    { ...abertura(), state: 'open' }
+  ]);
+  assert.deepStrictEqual(painel.enquetes.map((e) => e.id), ['p2', 'p1']);
+  enviadas.length = 0;
+  painel.reenviarVotoGuardado();
+  assert.deepStrictEqual(enviadas, [{ type: 'POLL_VOTE', payload: { id: 'p1', options: ['o0'] } }]);
 });
 
 test('Texto hostil vira só texto: nenhum elemento é criado a partir dele', () => {
@@ -271,4 +296,33 @@ test('Quem está escolhendo não perde o foco: resultado de outro voto e marcaç
   assert.strictEqual(depois[0].checked, true);
   assert.strictEqual(depois[1].checked, false);
   assert.strictEqual(botao('Salvar novo voto').disabled, false);
+});
+
+test('Acessibilidade: grupo rotulado, barras com valor, região anunciada e foco no título', () => {
+  const { painel } = novo();
+  painel.aoAbrir(abertura());
+  const grupo = todos(raiz).find((n) => n.attrs.role === 'radiogroup');
+  assert.ok(grupo, 'escolha única vira radiogroup');
+  assert.strictEqual(grupo.attrs['aria-labelledby'], 'pollPergunta-p1');
+  const aviso = todos(raiz).find((n) => n.attrs.role === 'status');
+  assert.ok(aviso && aviso.attrs['aria-live'] === 'polite');
+  assert.ok(aviso.textContent.startsWith('Nova enquete'));
+
+  painel.marcar('o1');
+  botao('Enviar voto').dispatch('click');
+  painel.aoReceberResultado({ id: 'p1', totals: { o0: 1, o1: 3, o2: 0 }, voters: 4 });
+  const barras = achar('poll-barra-trilho');
+  assert.strictEqual(barras[1].attrs.role, 'progressbar');
+  assert.strictEqual(barras[1].attrs['aria-valuenow'], '75');
+  assert.strictEqual(barras[1].attrs['aria-valuetext'], 'JS: 3 votos, 75%');
+  assert.ok(textos().includes('✓ Seu voto'));
+  assert.strictEqual(globalThis.focado.id, 'pollPergunta-p1', 'o foco volta ao título depois de votar');
+  assert.ok(todos(raiz).find((n) => n.attrs.role === 'status').textContent.startsWith('Voto enviado'));
+});
+
+test('Chips de tipo e legenda de múltipla escolha', () => {
+  const { painel } = novo();
+  painel.aoAbrir(abertura({ multiple: true }));
+  assert.ok(textos().includes('Múltipla escolha'));
+  assert.ok(todos(raiz).find((n) => n.attrs.role === 'group'));
 });

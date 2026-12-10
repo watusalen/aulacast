@@ -189,7 +189,9 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
         self.contentFetcher = contentFetcher
         self.store = store
         self.preferencias = preferencias
-        self.mostrarOAulaCast = preferencias.bool(forKey: Self.chaveMostrarOAulaCast)   // padrão: oculto
+        // Sem pergunta: o AulaCast SAI da captura da tela inteira (o painel mostra conversas e a lista),
+        // mas a janela dele continua na lista de fontes, para transmitir sozinha como a de qualquer app.
+        self.mostrarOAulaCast = false
         let salvos = store.carregar()
         self.hiddenBundleIDs = Set(salvos.map(\.bundleID))
         self.nomesDosApps = Dictionary(salvos.map { ($0.bundleID, $0.nome) }, uniquingKeysWith: { $1 })
@@ -198,7 +200,7 @@ public final class ScreenCaptureService: NSObject, ScreenCaptureProtocol {
     
     public func fetchAvailableSources() async {
         do {
-            let sources = try await contentFetcher.fetchSources(incluirOAulaCast: mostrarOAulaCast)
+            let sources = try await contentFetcher.fetchSources(incluirOAulaCast: true)
             await MainActor.run {
                 self.availableSources = sources
 

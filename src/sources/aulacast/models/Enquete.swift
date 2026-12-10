@@ -12,6 +12,13 @@ public enum EstadoDaEnquete: String, Sendable {
     public var fio: String { self == .aberta ? "open" : "closed" }
 }
 
+/// A turma de uma enquete: quem votou (só o número) e quem não votou (com perfil, para o anfitrião chamar).
+public struct TurmaDaEnquete: Equatable {
+    public let votaram: Int
+    public let naoVotaram: [AttendanceSummary]
+    public var total: Int { votaram + naoVotaram.count }
+}
+
 /// Uma enquete (ADR-011): pergunta, 2 a 6 opções, um voto por PESSOA (não por conexão).
 /// Só dados e contas; quem aplica as regras é o `EnqueteManagerService` e quem fala com a rede é o ViewModel.
 public struct Enquete: Equatable, Identifiable, Sendable {
@@ -22,6 +29,10 @@ public struct Enquete: Equatable, Identifiable, Sendable {
     /// Anônima: o anfitrião não vê quem votou em quê (nem o CSV traz os nomes).
     public let anonima: Bool
     public internal(set) var estado: EstadoDaEnquete = .aberta
+    /// Quando foi aberta (horário que aparece no card do painel).
+    public internal(set) var abertaEm = Date()
+    /// Quando foi encerrada; `nil` enquanto aberta.
+    public internal(set) var encerradaEm: Date?
     /// `pessoaId` -> ids das opções escolhidas (nunca vazio).
     public internal(set) var votos: [String: [String]] = [:]
     /// `pessoaId` -> nome na hora do voto, para a lista nominal e o CSV mesmo se a pessoa sair.
@@ -91,4 +102,19 @@ public struct RascunhoDaEnquete: Equatable {
     public var multipla = false
     public var anonima = false
     public init() {}
+}
+
+extension Enquete {
+    /// Quem fazia parte da turma enquanto a enquete esteve aberta: quem já votou e toda pessoa com nome que
+    /// teve alguma conexão entre a abertura e o encerramento (ou agora, se ainda aberta). Conta por PESSOA,
+    /// não por conexão: quem cai e volta várias vezes é um só, e quem saiu sem votar continua entre os que
+    /// não votaram. O(P · C): P pessoas, C conexões de cada uma.
+    public func turma(entre resumos: [AttendanceSummary], agora: Date = Date()) -> TurmaDaEnquete {
+        let fim = encerradaEm ?? agora
+        let naoVotaram = resumos.filter { r in
+            votos[r.pessoaId] == nil
+                && r.conexoes.contains { $0.entrouAs <= fim && ($0.saiuAs ?? .distantFuture) >= abertaEm }
+        }
+        return TurmaDaEnquete(votaram: votantes, naoVotaram: naoVotaram)
+    }
 }

@@ -29,18 +29,6 @@ public struct StudentListView: View {
                 .padding(.horizontal, 24)
                 .help("Olho aberto: vendo a transmissão. Olho cortado: conectado, mas em outra janela ou aba.")
 
-                if maos > 0 {
-                    HStack(spacing: 8) {
-                        M3Icone(nome: "back_hand", tamanho: 18, preenchido: true)
-                            .foregroundColor(M3.atencao)
-                        Text(maos == 1 ? "1 mão levantada" : "\(maos) mãos levantadas")
-                            .m3(.labelLarge)
-                            .foregroundColor(M3.onSurface)
-                    }
-                    .padding(.horizontal, 24)
-                    .transition(.opacity)
-                }
-
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(alunos) { aluno in

@@ -20,13 +20,15 @@ public final class MainViewModel: ObservableObject {
     /// nenhum nome estiver confirmado, mostra o IP numérico: ele nunca leva a turma à aula
     /// de outro professor.
     ///
-    /// Sem a porta (`aulacast.local` puro) exigiria o servidor escutar na porta 80, que só
-    /// root abre no macOS — chegou a ser tentado via `pf`, mas a única forma de fazer valer
-    /// de verdade é substituir o conjunto de regras de firewall do sistema inteiro, o que
-    /// não vale o risco para este app.
+    /// O servidor tenta a porta 80 (que um app comum abre no macOS desde o 10.14, sem root) e, com ela
+    /// ocupada, cai para a 8080. Na 80 o endereço é só `aulacast.local`; na 8080, `aulacast.local:8080`.
+    /// (O redirecionamento por `pf`, tentado e revertido antes, não é mais necessário.)
+    /// Na porta 80 o endereço dispensa o `:porta` (é a padrão do navegador).
+    private var sufixoDaPorta: String { serverService.port == 80 ? "" : ":\(serverService.port)" }
+
     public var displayAddress: String {
         if isRoomOpen, let nome = mdnsHostname {
-            return "\(nome):\(serverService.port)"
+            return "\(nome)\(sufixoDaPorta)"
         }
         return serverURLString.replacingOccurrences(of: "http://", with: "")
     }
@@ -55,6 +57,16 @@ public final class MainViewModel: ObservableObject {
 
     /// Arquivos que a turma pode baixar agora, na ordem em que foram compartilhados.
     @Published public private(set) var sharedFiles: [SharedFile] = []
+    /// Arquivos que os participantes enviaram ao anfitrião, do mais novo para o mais antigo (ADR-013).
+    @Published public internal(set) var arquivosRecebidos: [ArquivoRecebido] = []
+    /// O anfitrião aceita arquivos dos participantes (ligado por padrão, com teto de 10 MB).
+    @Published public var recebimentoLigado = true { didSet { aplicarRecebimentoNoServidor() } }
+    @Published public var limiteDeRecebimento: Int64 = UploadReceiverService.limitePadrao { didSet { aplicarRecebimentoNoServidor() } }
+    /// Envios de participantes ainda chegando (cartões "Recebendo…").
+    @Published public internal(set) var enviosEmAndamento: [EnvioEmAndamento] = []
+    @Published public var recadoDosRecebidos: String?
+    /// Pasta dos arquivos recebidos; os testes trocam por uma temporária.
+    public var pastaDosRecebidos: URL = PastasDoApp.recebidos
 
     /// Downloads em andamento e concluídos de cada arquivo, pelo id.
     ///
@@ -205,6 +217,8 @@ public final class MainViewModel: ObservableObject {
 
     /// Enquetes (ADR-011): estado e regras ficam no manager; o ViewModel o liga à rede e à tela.
     public let enquetes: EnqueteManagerService
+    /// Jogo de 21 da sala de espera (ADR-013).
+    public let jogo = JogoManagerService()
     /// Recado do painel de enquete (a anterior foi encerrada para abrir outra).
     @Published public var recadoDaEnquete: String?
     /// Rascunho do formulário de enquete (sobrevive à troca de aba).
@@ -268,7 +282,7 @@ public final class MainViewModel: ObservableObject {
         }
     }
 
-    private var cancellables = Set<AnyCancellable>()
+    var cancellables = Set<AnyCancellable>()
 
     /// Registra `aulacast.local` na rede enquanto a sala está aberta.
     private let mdnsService: HostnameAdvertisingProtocol
@@ -286,7 +300,7 @@ public final class MainViewModel: ObservableObject {
     public init(
         captureService: any ScreenCaptureProtocol = ScreenCaptureService(),
         encoderService: VideoEncoderProtocol = MJPEGFrameEncoder(),
-        serverService: NetworkServerProtocol = NetworkListenerService(port: 8080, webAssetsPath: WebAssetsPathResolver.resolve()),
+        serverService: NetworkServerProtocol = NetworkListenerService(port: 80, fallbackPort: 8080, webAssetsPath: WebAssetsPathResolver.resolve()),
         // O anúncio Bonjour sai do próprio servidor, na porta dele: não há uma segunda
         // porta para manter em sincronia.
         advertiserService: ServiceAdvertiserProtocol? = nil,
@@ -312,6 +326,8 @@ public final class MainViewModel: ObservableObject {
         self.ledger = ledger
         self.enquetes = enquetes
         enquetes.resolverId = { [ledger] in ledger.idAtual($0) }
+        ligarJogo()
+        ligarRecebimento()
 
         // Encadeia objectWillChange dos sub-managers para que a UI reaja a mudancas internas
         chatManager.objectWillChange
@@ -344,6 +360,7 @@ public final class MainViewModel: ObservableObject {
         self.serverService.clientObserver = self
         self.serverService.handRaiseObserver = self
         self.serverService.pollObserver = self
+        self.serverService.gameObserver = self
         self.serverService.isChatEnabled = self.isChatEnabled
         self.serverService.isStudentChatVisibleToClass = self.isStudentChatVisibleToClass
         self.mdnsService.onHostnameChange = { [weak self] nome in
@@ -547,9 +564,9 @@ public final class MainViewModel: ObservableObject {
 
             // Zera os tempos ANTES de fechar o arquivo da espera: o `fim` dele não pode repetir os
             // tempos por participante da transmissão anterior. Quem está conectado fica e conta daqui.
-            // Antes do reset: quem saiu e volta ganha id novo e poderia votar de novo (ADR-011).
-            prepararEnquetesParaNovaTransmissao()
-            ledger.reset()
+            // Uma enquete aberta na espera continua: o reset preserva quem faz parte dela (ADR-011).
+            encerrarJogoDaTransmissao()
+            ledger.reset(preservando: prepararEnquetesParaNovaTransmissao())
             prepararMetricasDaSessao()
             // Um arquivo de métricas por transmissão, com a captura de agora.
             serverService.reabrirSessaoDeMetricas()
@@ -592,11 +609,13 @@ public final class MainViewModel: ObservableObject {
             agendarReaberturaDaSala()
             return
         }
+        updateServerURL()   // a porta pode ter mudado (80 ou, ocupada, 8080)
         reaberturaDaSala?.cancel()
         reaberturaDaSala = nil
         if let recado = recadoDaSala, streamErrorMessage == recado { streamErrorMessage = nil }
         recadoDaSala = nil
         publicarEnqueteNoServidor()
+        aplicarRecebimentoNoServidor()
         advertiserService.startAdvertising()
         let ipAtual = serverService.localIPAddress
         mdnsService.start(ip: ipAtual)
@@ -639,7 +658,7 @@ public final class MainViewModel: ObservableObject {
     public func fecharSala(deProposito: Bool = true) {
         if deProposito { reaberturaDaSala?.cancel(); reaberturaDaSala = nil }
         guard isRoomOpen else { return }
-        if deProposito { salvarEnquetesAoFecharSala() }
+        if deProposito { salvarEnquetesAoFecharSala(); reiniciarJogoDaAula() }
         serverService.stop()
         advertiserService.stopAdvertising()
         mdnsService.stop()
@@ -676,6 +695,7 @@ public final class MainViewModel: ObservableObject {
         ledger.setAccruing(false)
         isStreaming = false
         isPaused = false
+        religarJogoDaSalaDeEspera()
         pausadoPorqueAJanelaSumiu = false
         latestPreviewImage = nil
 
@@ -735,6 +755,8 @@ public final class MainViewModel: ObservableObject {
         // de antes da pausa, e a tela pode ser outra.
         if !isPaused { h264EncoderService.forceNextKeyFrame() }
         serverService.broadcastControlMessage(type: isPaused ? "STREAM_PAUSED" : "STREAM_RESUMED", payload: nil)
+        // Voltou da pausa: o jogo que o anfitrião ligou na pausa acaba (todos voltam a assistir).
+        if !isPaused, jogo.habilitado { encerrarJogoDaTransmissao() }
     }
 
     /// Relê o IP da máquina e, se a sala estiver aberta, refaz o nome `.local` quando ele mudou.
@@ -743,7 +765,7 @@ public final class MainViewModel: ObservableObject {
         if isRoomOpen, let registrado = ipDoNome, registrado != ip {
             serverService.registrarEventoDeSessao("rede", ["de": registrado, "para": ip])
         }
-        self.serverURLString = "http://\(ip):\(serverService.port)"
+        self.serverURLString = "http://\(ip)\(sufixoDaPorta)"
 
         // Trocou de rede no meio da aula: o nome `.local` seguia apontando para o IP antigo, e o
         // painel, que prefere o nome, passava a mostrar um endereço que não leva a lugar nenhum.
@@ -950,6 +972,7 @@ extension MainViewModel: CaptureLifecycleObserverProtocol {
         ledger.setAccruing(false)
         isStreaming = false
         isPaused = false
+        religarJogoDaSalaDeEspera()
         pausadoPorqueAJanelaSumiu = false
         streamState.reset()
         streamStartedAt = nil
@@ -1016,6 +1039,7 @@ extension MainViewModel: StudentPresenceObserverProtocol {
             self.enquetes.consolidarVotos()
             // Reconexão: o voto de volta vem do navegador (POLL_VOTE); o servidor só reenvia o resultado de enquete encerrada.
             self.enviarEstadoDaEnquete(a: clientId)
+            self.enviarEstadoDoJogo(aoIdentificar: clientId)
         }
     }
 
@@ -1044,8 +1068,10 @@ extension MainViewModel: ClientObserverProtocol {
 
     public nonisolated func didClientDisconnect(clientId: String) {
         Task { @MainActor in
+            let pessoa = self.ledger.pessoaId(clientId: clientId)
             self.clientManager.removeClient(id: clientId)
             self.ledger.disconnected(clientId: clientId)
+            self.jogoConexaoCaiu(pessoaId: pessoa)
         }
     }
 }

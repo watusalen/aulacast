@@ -4,46 +4,53 @@ import Foundation
 /// Nada daqui toca em captura, codificador ou streamers.
 extension MainViewModel {
     /// Abre uma enquete. Devolve o erro de validação (para o formulário) ou `nil` se abriu.
-    /// Uma nova encerra a anterior: os participantes recebem o resultado dela antes da nova.
+    /// As que já estavam abertas continuam abertas: cada uma tem os próprios votos e o próprio encerramento.
     @discardableResult
     public func abrirEnquete(pergunta: String, opcoes: [String], multipla: Bool, anonima: Bool) -> ErroDaEnquete? {
         switch enquetes.abrir(pergunta: pergunta, opcoes: opcoes, multipla: multipla, anonima: anonima) {
         case .failure(let erro):
             return erro
-        case .success(let r):
-            espacadorDeResultados.reiniciar()
-            if let anterior = r.anterior { enviarEncerramento(anterior) }
-            recadoDaEnquete = r.anterior == nil ? nil : "A enquete anterior foi encerrada para abrir esta"
-            serverService.publishPoll(r.aberta.snapshotParaConexao)
-            serverService.sendPollMessage(type: "POLL_OPENED", payload: r.aberta.payloadDeAbertura, toClient: nil)
+        case .success(let aberta):
+            recadoDaEnquete = nil
+            publicarEnqueteNoServidor()
+            serverService.sendPollMessage(type: "POLL_OPENED", payload: aberta.payloadDeAbertura, toClient: nil)
             return nil
         }
     }
 
-    public func encerrarEnquete() {
-        guard let e = enquetes.encerrar() else { return }
-        espacadorDeResultados.reiniciar()
+    /// Encerra uma enquete (as outras seguem abertas). Sem `id`, a mais nova aberta.
+    public func encerrarEnquete(id: String? = nil) {
+        guard let alvo = id ?? enquetes.abertas.first?.id, let e = enquetes.encerrar(id: alvo) else { return }
         recadoDaEnquete = nil
         enviarEncerramento(e)
-        serverService.publishPoll(e.snapshotParaConexao)
+        publicarEnqueteNoServidor()
     }
 
     /// Fim da transmissão (parar ou a captura cair): encerra a enquete aberta e entrega as da
     /// transmissão para o CSV. A pausa não passa por aqui.
     func encerrarEnquetesDaTransmissao() -> [Enquete] {
-        encerrarEnquete()
+        for e in enquetes.encerrarTodas() { enviarEncerramento(e) }
+        recadoDaEnquete = nil
+        publicarEnqueteNoServidor()
         return enquetes.retirarParaSalvar()
     }
 
-    /// Uma transmissão começa: a enquete aberta na sala de espera é encerrada (os números da lista de
-    /// presença zeram e quem saiu ganharia id novo para votar de novo), e o retrato do `CONNECTED`
-    /// é limpo para quem entrar não receber o resultado da aula anterior. As encerradas seguem no histórico (CSV).
-    func prepararEnquetesParaNovaTransmissao() {
-        if enquetes.temEnqueteAberta {
-            encerrarEnquete()
-            recadoDaEnquete = "A enquete foi encerrada porque a transmissão começou"
+    /// Uma transmissão começa: a enquete aberta na sala de espera CONTINUA aberta (os votos e o retrato do
+    /// `CONNECTED` ficam). Devolve os ids das pessoas que o `ledger.reset()` precisa preservar para ela
+    /// seguir valendo: quem votou e quem faltou, ainda que já tenham saído (sem isso, quem saiu e voltasse
+    /// ganharia id novo e poderia votar de novo). Sem enquete aberta, o retrato do `CONNECTED` é limpo
+    /// para quem entrar não receber o resultado da aula anterior; as encerradas seguem no histórico (CSV).
+    func prepararEnquetesParaNovaTransmissao() -> Set<String> {
+        let abertas = enquetes.abertas
+        guard !abertas.isEmpty else {
+            serverService.publishPolls([])
+            return []
         }
-        serverService.publishPoll(nil)
+        let todos = ledger.todos()
+        return abertas.reduce(into: Set<String>()) { ids, e in
+            ids.formUnion(e.votos.keys)
+            ids.formUnion(e.turma(entre: todos).naoVotaram.map(\.pessoaId))
+        }
     }
 
     /// A sala fecha de propósito: encerra a enquete aberta e grava o CSV (sem isto, enquetes feitas só
@@ -57,7 +64,7 @@ extension MainViewModel {
 
     /// Depois de o servidor (re)subir: o retrato da enquete volta ao `CONNECTED`.
     func publicarEnqueteNoServidor() {
-        serverService.publishPoll(enquetes.atual?.snapshotParaConexao)
+        serverService.publishPolls(enquetes.paraConexao.map(\.snapshotParaConexao))
     }
 
     /// Voto de um participante: as regras são do manager. Quem votou recebe o total na hora; a turma
@@ -67,29 +74,37 @@ extension MainViewModel {
               let nome = ledger.resumo(clientId: clientId)?.nome, !nome.isEmpty else { return }
         switch enquetes.votar(pessoaId: pessoa, nome: nome, enqueteId: pollId, opcoes: options) {
         case .success(let e):
-            let id = e.id
-            let agora = espacadorDeResultados.pedir { [weak self] in self?.espalharResultado(enqueteId: id) }
+            let agora = espacadorDeResultados.pedir { [weak self] in self?.espalharResultados() }
             if !agora { enviarResultado("POLL_RESULT", e, a: clientId) }
         case .failure(let motivo):
-            // O navegador estava defasado (enquete já encerrada ou trocada): devolve o estado certo.
-            enviarEstadoDaEnquete(a: clientId, reenviarAbertura: motivo == .enqueteDiferente)
+            // O navegador estava defasado: enquete encerrada devolve o resultado; desconhecida, a abertura certa.
+            enviarEstadoDaEnquete(a: clientId, pollId: pollId, reenviarAbertura: motivo == .enqueteDiferente)
         }
     }
 
-    /// Totais atuais a toda conexão de quem já votou. O(C) conexões.
-    private func espalharResultado(enqueteId: String) {
-        guard let e = enquetes.atual, e.aberta, e.id == enqueteId else { return }
-        for c in clientManager.identifiedClients where ledger.pessoaId(clientId: c.id).map({ e.votos[$0] != nil }) == true {
-            enviarResultado("POLL_RESULT", e, a: c.id)
+    /// Totais atuais de cada enquete aberta a toda conexão de quem já votou nela. O(E · C).
+    private func espalharResultados() {
+        for e in enquetes.abertas {
+            for c in clientManager.identifiedClients where ledger.pessoaId(clientId: c.id).map({ e.votos[$0] != nil }) == true {
+                enviarResultado("POLL_RESULT", e, a: c.id)
+            }
         }
     }
 
-    /// O que a conexão precisa saber agora: o resultado se a enquete já encerrou; se o voto veio de uma
-    /// enquete trocada, a abertura certa. Nunca o voto de ninguém: o navegador guarda o seu e o reenvia.
-    func enviarEstadoDaEnquete(a clientId: String, reenviarAbertura: Bool = false) {
-        guard let e = enquetes.atual else { return }
-        if !e.aberta { enviarResultado("POLL_CLOSED", e, a: clientId); return }
-        if reenviarAbertura { serverService.sendPollMessage(type: "POLL_OPENED", payload: e.payloadDeAbertura, toClient: clientId) }
+    /// O que a conexão precisa saber agora: o resultado das enquetes encerradas (só a pedida, em um voto
+    /// defasado; todas as encerradas da lista do `CONNECTED` ao identificar) ou, se o voto veio de uma
+    /// enquete desconhecida, a abertura das abertas. Nunca o voto de ninguém: o navegador guarda o seu e o reenvia.
+    func enviarEstadoDaEnquete(a clientId: String, pollId: String? = nil, reenviarAbertura: Bool = false) {
+        if let pollId, let e = enquetes.realizadas.first(where: { $0.id == pollId }), !e.aberta {
+            enviarResultado("POLL_CLOSED", e, a: clientId)
+            return
+        }
+        if reenviarAbertura {
+            for e in enquetes.abertas { serverService.sendPollMessage(type: "POLL_OPENED", payload: e.payloadDeAbertura, toClient: clientId) }
+            return
+        }
+        guard pollId == nil else { return }
+        for e in enquetes.paraConexao where !e.aberta { enviarResultado("POLL_CLOSED", e, a: clientId) }
     }
 
     /// Resultado final a cada participante identificado.

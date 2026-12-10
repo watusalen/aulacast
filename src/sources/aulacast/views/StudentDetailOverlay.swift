@@ -47,8 +47,10 @@ private struct StudentDetailCard: View {
         .frame(width: 380)
         .background(
             RoundedRectangle(cornerRadius: M3.Canto.extraGrande, style: .continuous)
-                .fill(M3.surfaceContainerHigh)
+                .fill(M3.surface)
         )
+        .overlay(RoundedRectangle(cornerRadius: M3.Canto.extraGrande, style: .continuous)
+            .strokeBorder(M3.outlineVariant.opacity(0.6), lineWidth: 1))
         .shadow(color: .black.opacity(0.28), radius: 24, y: 8)
         .accessibilityElement(children: .contain)
         .background(
@@ -238,7 +240,8 @@ private struct PontoDeConexao: View {
     }
 }
 
-private struct PontoAzul: NSViewRepresentable {
+/// Ponto de 8 pt que respira (opacidade) em Core Animation: não redesenha a tela do SwiftUI a cada quadro.
+struct PontoAzul: NSViewRepresentable {
     let cor: NSColor
     let pulsa: Bool
 
@@ -246,7 +249,7 @@ private struct PontoAzul: NSViewRepresentable {
     func updateNSView(_ vista: VistaDoPonto, context: Context) { vista.cor = cor }
 }
 
-private final class VistaDoPonto: NSView {
+final class VistaDoPonto: NSView {
     var cor: NSColor { didSet { pintar() } }
     private let pulsa: Bool
     private let ponto = CALayer()

@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import AppKit
+import ScreenCaptureKit
 
 /// Captura uma imagem estática de um monitor ou janela (SRP).
 ///
@@ -39,6 +40,32 @@ public struct SourceThumbnailProvider {
         }
 
         return nil
+    }
+
+    /// Miniatura sem a API antiga: no macOS 14 em diante a janela vem do ScreenCaptureKit, que captura
+    /// SÓ aquela janela (mesmo coberta por outras). `CGWindowListCreateImage` devolvia, conforme o app,
+    /// um quadro cinza ou a tela inteira. Janela que o sistema não consegue capturar (minimizada, em
+    /// outra Área de Trabalho) fica sem miniatura, e o cartão mostra o espaço reservado.
+    public func thumbnailAsync(for source: DisplaySource) async -> NSImage? {
+        if #available(macOS 14.0, *), let window = source.scWindow {
+            return await miniaturaDaJanela(window)
+        }
+        return thumbnail(for: source)
+    }
+
+    @available(macOS 14.0, *)
+    private func miniaturaDaJanela(_ window: SCWindow) async -> NSImage? {
+        let tamanho = Self.tamanhoExibido(
+            largura: Int(window.frame.width), altura: Int(window.frame.height), larguraMaxima: larguraMaxima)
+        guard tamanho.width >= 1, tamanho.height >= 1 else { return nil }
+        let configuracao = SCStreamConfiguration()
+        configuracao.width = Int(tamanho.width)
+        configuracao.height = Int(tamanho.height)
+        configuracao.showsCursor = false
+        let filtro = SCContentFilter(desktopIndependentWindow: window)
+        guard let imagem = try? await SCScreenshotManager.captureImage(contentFilter: filtro, configuration: configuracao)
+        else { return nil }
+        return NSImage(cgImage: imagem, size: NSSize(width: imagem.width, height: imagem.height))
     }
 
     /// Tamanho de exibição respeitando o teto de largura, preservando a proporção.

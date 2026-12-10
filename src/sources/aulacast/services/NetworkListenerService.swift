@@ -2,10 +2,22 @@ import Foundation
 import Network
 import CoreWLAN
 
+/// A porta preferida está em uso por outro aplicativo (o servidor tenta de novo antes de usar a reserva).
+public enum ErroDeServidor: Error, Equatable {
+    case portaPreferidaOcupada(UInt16)
+}
+
 /// Servico central de escuta de rede e orquestracao HTTP/WebSocket (SRP, DIP, LSP).
 public final class NetworkListenerService: NetworkServerProtocol, BonjourHostProtocol {
     public private(set) var isRunning: Bool = false
-    public let port: UInt16
+    /// A porta em que o servidor está (ou ficará) no ar. Com `portaReserva`, é escolhida a cada `start()`:
+    /// a preferida se estiver livre, senão a reserva.
+    public private(set) var port: UInt16
+    private let portaPreferida: UInt16
+    private let portaReserva: UInt16?
+    /// Falhas seguidas ao abrir a preferida; ao chegar em `falhasAteAReserva`, usa a reserva.
+    private var falhasNaPreferida = 0
+    public static let falhasAteAReserva = 3
 
     /// Endereço que o professor passa para a turma.
     ///
@@ -37,6 +49,9 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     public weak var pollObserver: PollObserverProtocol? {
         didSet { webSocketHandler.pollObserver = pollObserver }
     }
+    public weak var gameObserver: GameObserverProtocol? {
+        didSet { webSocketHandler.gameObserver = gameObserver }
+    }
     public weak var clientObserver: ClientObserverProtocol? {
         didSet { webSocketHandler.clientObserver = clientObserver }
     }
@@ -45,6 +60,16 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     }
 
     public var onFailure: ((String) -> Void)?
+
+    public var onEnvioEmAndamento: ((EnvioEmAndamento) -> Void)? {
+        get { uploads.aoAndamento }
+        set { uploads.aoAndamento = newValue }
+    }
+
+    public var onArquivoRecebido: ((ArquivoRecebido) -> Void)? {
+        get { uploads.aoReceber }
+        set { uploads.aoReceber = newValue }
+    }
 
     public var onFileDownloadUpdate: ((FileDownloadStats) -> Void)? {
         didSet { downloads.onEstatisticas = onFileDownloadUpdate }
@@ -68,12 +93,20 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
     private let mp4StreamerService = MP4StreamerService()
     private let webSocketHandler: WebSocketHandlerService
     private let downloads = FileDownloadService()
+    private let uploads = UploadReceiverService()
 
-    public init(port: UInt16 = 8080, webAssetsPath: URL) {
+    /// `fallbackPort`: porta de reserva para quando `port` já estiver em uso por outro aplicativo (nil = sem reserva).
+    public init(port: UInt16 = 8080, fallbackPort: UInt16? = nil, webAssetsPath: URL) {
         self.port = port
+        self.portaPreferida = port
+        self.portaReserva = fallbackPort
         self.staticFileProvider = StaticFileProviderService(webAssetsPath: webAssetsPath)
         self.streamerService = MJPEGStreamerService()
         self.webSocketHandler = WebSocketHandlerService()
+        let envios = uploads
+        self.webSocketHandler.aoPedirEnvio = { clientId, nome, arquivo, tamanho in
+            envios.pedir(clientId: clientId, de: nome, arquivo: arquivo, tamanho: tamanho)
+        }
         self.webSocketHandler.infoDeDepuracao = { [weak self] in self?.infoDeDepuracao() ?? [:] }
         let eventoDeSessao: (String, [String: Any]) -> Void = { [weak self] tipo, dados in
             self?.arquivoParaEvento()?.registrar(tipo: tipo, dados: dados)
@@ -110,6 +143,7 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         // (para a turma receber o aviso) e o professor clica em "Iniciar Transmissão" de novo.
         guard !isRunning else { return }
 
+        port = try escolherPorta()
         let parameters = NWParameters.tcp
         let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
 
@@ -152,6 +186,41 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         iniciarMedicao()
         // O arquivo da sessão não abre aqui: nasce com o primeiro evento de um participante ou
         // com a transmissão (ver `arquivoParaEvento`), para não deixar arquivo vazio a cada abertura do app.
+    }
+
+    /// A preferida (a 80, que dispensa o `:porta` no endereço) se estiver livre. Desde o macOS 10.14 um app comum
+    /// abre a 80 no endereço curinga, sem root. Ocupada, NÃO cai logo na reserva: quem digitou `aulacast.local`
+    /// (porta 80) ficaria sem sala se ela subisse na 8080. Espera um pouco (o app anterior leva alguns segundos para
+    /// soltar a porta) e, se persistir, lança `portaPreferidaOcupada`: a sala tenta de novo sozinha (5 s, 10 s…). Só
+    /// depois de `falhasAteAReserva` falhas seguidas usa a reserva, para a aula não ficar sem sala.
+    private func escolherPorta() throws -> UInt16 {
+        guard let reserva = portaReserva, reserva != portaPreferida else { return portaPreferida }
+        for i in 0..<5 {
+            if Self.portaLivre(portaPreferida) { falhasNaPreferida = 0; return portaPreferida }
+            if i < 4 { Thread.sleep(forTimeInterval: 0.1) }
+        }
+        falhasNaPreferida += 1
+        if falhasNaPreferida >= Self.falhasAteAReserva { return reserva }
+        port = portaPreferida
+        throw ErroDeServidor.portaPreferidaOcupada(portaPreferida)
+    }
+
+    /// Tenta reservar a porta e a solta na hora: diz se um `NWListener` conseguiria abri-la.
+    static func portaLivre(_ porta: UInt16) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var um: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &um, socklen_t(MemoryLayout<Int32>.size))
+        var endereco = sockaddr_in()
+        endereco.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        endereco.sin_family = sa_family_t(AF_INET)
+        endereco.sin_port = porta.bigEndian
+        endereco.sin_addr.s_addr = INADDR_ANY.bigEndian
+        let r = withUnsafePointer(to: &endereco) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        return r == 0
     }
 
     /// Pasta do arquivo da sessão (permanente, ADR-006); os testes trocam por uma temporária.
@@ -379,6 +448,7 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         streamerService.reset()
         mp4StreamerService.reset()
         webSocketHandler.reset()
+        uploads.reset()
 
         self.isRunning = false
     }
@@ -415,8 +485,23 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
         webSocketHandler.fixarMensagem(text)
     }
 
+    public func configurarRecebimento(ligado: Bool, limiteBytes: Int64, pasta: URL) {
+        uploads.configurar(ligado: ligado, limiteBytes: limiteBytes, pasta: pasta)
+        let retrato: [String: Any] = ["enabled": ligado, "maxBytes": Int(limiteBytes)]
+        webSocketHandler.anunciarRecebimento(retrato)
+        webSocketHandler.enviarEnquete(type: "UPLOAD_CONFIG", payload: retrato, clientId: nil)
+    }
+
+    public func sendGameMessage(type: String, payload: [String: Any], toClient clientId: String?) {
+        webSocketHandler.enviarEnquete(type: type, payload: payload, clientId: clientId)
+    }
+
     public func publishPoll(_ snapshot: [String: Any]?) {
-        webSocketHandler.anunciarEnquete(snapshot)
+        webSocketHandler.anunciarEnquetes(snapshot.map { [$0] } ?? [])
+    }
+
+    public func publishPolls(_ snapshots: [[String: Any]]) {
+        webSocketHandler.anunciarEnquetes(snapshots)
     }
 
     public func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {
@@ -499,6 +584,8 @@ public final class NetworkListenerService: NetworkServerProtocol, BonjourHostPro
                 self.streamerService.serveStream(connection: connection)
             } else if metodo == "GET" && caminho == "/stream.mp4" {
                 self.mp4StreamerService.serveStream(connection: connection)
+            } else if metodo == "POST" && caminho.hasPrefix(UploadReceiverService.rotaDoEnvio) {
+                self.uploads.serve(connection: connection, caminho: caminho, cabecalhos: req, inicio: Data(buffer[fimDosCabecalhos.upperBound...]))
             } else if metodo == "GET" && caminho.hasPrefix(FileDownloadService.prefixoDaRota) {
                 self.downloads.serve(connection: connection, caminho: caminho)
             } else {

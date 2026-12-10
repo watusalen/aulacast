@@ -17,6 +17,8 @@ public protocol NetworkServerProtocol: AnyObject {
     /// Votos das enquetes (`POLL_VOTE`, ADR-011).
     var pollObserver: PollObserverProtocol? { get set }
     var clientObserver: ClientObserverProtocol? { get set }
+    /// Jogadas do 21 (`GAME_*`, ADR-013).
+    var gameObserver: GameObserverProtocol? { get set }
 
     /// Chamado quando o servidor cai depois de `start()` ter voltado sem erro (a porta já
     /// estava em uso, por exemplo: essa falha só chega de forma assíncrona).
@@ -55,8 +57,19 @@ public protocol NetworkServerProtocol: AnyObject {
     func encerrarTransmissao()
     /// Enquete (ADR-011): guarda o retrato que vai no `CONNECTED` de quem entra (`nil` = sem enquete).
     func publishPoll(_ snapshot: [String: Any]?)
+    /// Enquete (ADR-011): várias podem estar abertas; o `CONNECTED` leva a lista (`polls`) e a mais nova em `poll`.
+    func publishPolls(_ snapshots: [[String: Any]])
     /// Enquete (ADR-011): manda `POLL_OPENED`/`POLL_RESULT`/`POLL_CLOSED` a uma conexão (`clientId`) ou, com `nil`, a todas.
     func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?)
+    /// Jogo (ADR-013): manda `GAME_STATE` a uma conexão (`clientId`) ou, com `nil`, a todas.
+    func sendGameMessage(type: String, payload: [String: Any], toClient clientId: String?)
+    /// Envio de arquivos dos participantes (ADR-013): liga/desliga, teto por arquivo e pasta de destino.
+    /// Avisa `UPLOAD_CONFIG` a quem está conectado; quem entra depois recebe no `CONNECTED`.
+    func configurarRecebimento(ligado: Bool, limiteBytes: Int64, pasta: URL)
+    /// Avisado quando um arquivo de participante termina de ser gravado (fora da thread principal).
+    var onArquivoRecebido: ((ArquivoRecebido) -> Void)? { get set }
+    /// Avisado a cada avanço de um envio de participante e quando ele termina.
+    var onEnvioEmAndamento: ((EnvioEmAndamento) -> Void)? { get set }
 }
 
 public extension NetworkServerProtocol {
@@ -65,7 +78,13 @@ public extension NetworkServerProtocol {
     func reabrirSessaoDeMetricas() {}
     func encerrarTransmissao() {}
     func publishPoll(_ snapshot: [String: Any]?) {}
+    func publishPolls(_ snapshots: [[String: Any]]) { publishPoll(snapshots.first) }
     func sendPollMessage(type: String, payload: [String: Any], toClient clientId: String?) {}
+    func sendGameMessage(type: String, payload: [String: Any], toClient clientId: String?) {}
+    var gameObserver: GameObserverProtocol? { get { nil } set {} }
+    func configurarRecebimento(ligado: Bool, limiteBytes: Int64, pasta: URL) {}
+    var onArquivoRecebido: ((ArquivoRecebido) -> Void)? { get { nil } set {} }
+    var onEnvioEmAndamento: ((EnvioEmAndamento) -> Void)? { get { nil } set {} }
 }
 
 /// Servidor capaz de anunciar a si mesmo via Bonjour, na própria porta.

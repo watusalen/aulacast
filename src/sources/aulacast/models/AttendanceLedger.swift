@@ -202,18 +202,20 @@ public final class AttendanceLedger {
     }
 
     /// Nova aula: zera os números, mantém quem está conectado e esquece quem saiu.
-    public func reset(at: Date? = nil) {
+    /// `preservando`: ids de pessoas que ficam mesmo desconectadas, com id e registro de conexões
+    /// (uma enquete aberta atravessa o início da transmissão e precisa reconhecer quem votou e saiu).
+    public func reset(at: Date? = nil, preservando: Set<String> = []) {
         lock.lock(); defer { lock.unlock() }
         acumulado = 0
         let instante = at ?? agoraDoSistema()
         ultimoInstante = instante
-        pessoas = pessoas.filter { $0.value.conexoes > 0 }
+        pessoas = pessoas.filter { $0.value.conexoes > 0 || preservando.contains($0.value.id) }
         porIP = porIP.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porNome = porNome.filter { pessoas[ObjectIdentifier($0.value)] != nil }
         porId = porId.filter { pessoas[ObjectIdentifier($0.value)] != nil }
-        fusoes = [:]
+        fusoes = fusoes.filter { preservando.contains($0.value) }
         for pessoa in pessoas.values {
-            pessoa.registros.removeAll { !$0.ativa }
+            if !preservando.contains(pessoa.id) { pessoa.registros.removeAll { !$0.ativa } }
             pessoa.naAula = 0; pessoa.aVista = 0; pessoa.saidas = 0
             pessoa.maior = 0; pessoa.trecho = 0; pessoa.desconexoes = 0
             pessoa.relogio = 0

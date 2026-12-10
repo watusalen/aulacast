@@ -2,7 +2,7 @@ import Foundation
 
 /// Por que uma enquete não pôde ser aberta (texto já pronto para o formulário).
 public enum ErroDaEnquete: Error, Equatable {
-    case semPergunta, perguntaLonga, poucasOpcoes, muitasOpcoes, opcaoLonga, opcoesRepetidas
+    case semPergunta, perguntaLonga, poucasOpcoes, muitasOpcoes, opcaoLonga, opcoesRepetidas, muitasAbertas
 
     public var mensagem: String {
         switch self {
@@ -12,6 +12,7 @@ public enum ErroDaEnquete: Error, Equatable {
         case .muitasOpcoes: return "Use no máximo \(EnqueteManagerService.maxOpcoes) opções"
         case .opcaoLonga: return "Cada opção pode ter até \(EnqueteManagerService.maxOpcao) caracteres"
         case .opcoesRepetidas: return "As opções precisam ser diferentes"
+        case .muitasAbertas: return "Já há \(EnqueteManagerService.maxAbertas) enquetes abertas. Encerre uma para abrir outra"
         }
     }
 }
@@ -21,8 +22,9 @@ public enum VotoRecusado: Error, Equatable {
     case semEnqueteAberta, enqueteDiferente, opcaoInvalida, quantidadeInvalida
 }
 
-/// Estado e regras das enquetes (ADR-011), sem rede: abrir (uma por vez), votar (um voto por
-/// pessoa, trocável até encerrar), encerrar e guardar o histórico da transmissão.
+/// Estado e regras das enquetes (ADR-011), sem rede: abrir (várias ao mesmo tempo; abrir uma não
+/// encerra as outras), votar (um voto por pessoa em cada enquete, trocável até encerrar), encerrar e
+/// guardar o histórico da transmissão.
 /// Sem trava: só o ViewModel (MainActor) o usa, como o `ChatManagerService`.
 public final class EnqueteManagerService: ObservableObject {
     public static let maxPergunta = 140
@@ -30,8 +32,22 @@ public final class EnqueteManagerService: ObservableObject {
     public static let minOpcoes = 2
     public static let maxOpcoes = 6
 
-    /// A última enquete: aberta, ou a encerrada mais recente (o painel a mostra até haver outra).
-    @Published public private(set) var atual: Enquete?
+    /// Todas as enquetes desta sessão (abertas e encerradas), da mais nova para a mais antiga (cards do
+    /// painel). Diferente do `historico`, não zera ao salvar o CSV. No máximo `maxRealizadas`; só vive em memória.
+    @Published public private(set) var realizadas: [Enquete] = []
+    public static let maxRealizadas = 50
+    /// Quantas podem estar abertas ao mesmo tempo (as de 50 realizadas nunca empurram uma aberta para fora).
+    public static let maxAbertas = 5
+
+    /// A enquete mais recente: aberta, ou a encerrada mais recente.
+    public var atual: Enquete? { realizadas.first }
+    /// As abertas agora, da mais nova para a mais antiga.
+    public var abertas: [Enquete] { realizadas.filter(\.aberta) }
+    /// O que o `CONNECTED` leva a quem entra: as abertas; sem nenhuma, só a última encerrada (todos veem o resultado).
+    public var paraConexao: [Enquete] {
+        let a = abertas
+        return a.isEmpty ? (atual.map { [$0] } ?? []) : a
+    }
     /// Todas as enquetes ainda não salvas em CSV, na ordem em que foram abertas.
     public private(set) var historico: [Enquete] = []
 
@@ -40,11 +56,11 @@ public final class EnqueteManagerService: ObservableObject {
 
     public init(resolverId: @escaping (String) -> String = { $0 }) { self.resolverId = resolverId }
 
-    public var temEnqueteAberta: Bool { atual?.aberta == true }
+    public var temEnqueteAberta: Bool { realizadas.contains { $0.aberta } }
 
-    /// Abre uma enquete; se havia outra aberta, ela é encerrada antes (`anterior`).
+    /// Abre uma enquete. As que já estavam abertas continuam abertas.
     public func abrir(pergunta: String, opcoes: [String], multipla: Bool, anonima: Bool,
-                      id: String = UUID().uuidString) -> Result<(aberta: Enquete, anterior: Enquete?), ErroDaEnquete> {
+                      id: String = UUID().uuidString) -> Result<Enquete, ErroDaEnquete> {
         let texto = pergunta.trimmingCharacters(in: .whitespacesAndNewlines)
         let itens = opcoes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         if texto.isEmpty { return .failure(.semPergunta) }
@@ -54,19 +70,19 @@ public final class EnqueteManagerService: ObservableObject {
         if itens.contains(where: { $0.count > Self.maxOpcao }) { return .failure(.opcaoLonga) }
         if Set(itens.map { $0.lowercased() }).count != itens.count { return .failure(.opcoesRepetidas) }
 
-        let anterior = encerrar()
+        if abertas.count >= Self.maxAbertas { return .failure(.muitasAbertas) }
         let nova = Enquete(id: id, pergunta: texto,
                            opcoes: itens.enumerated().map { OpcaoDaEnquete(id: "o\($0.offset)", texto: $0.element) },
                            multipla: multipla, anonima: anonima)
-        atual = nova
+        guardar(nova)
         historico.append(nova)
-        return .success((nova, anterior))
+        return .success(nova)
     }
 
     /// Registra (ou troca) o voto da pessoa. Quem chama garante que ela está identificada.
     public func votar(pessoaId: String, nome: String, enqueteId: String, opcoes ids: [String]) -> Result<Enquete, VotoRecusado> {
-        guard var e = atual, e.aberta else { return .failure(.semEnqueteAberta) }
-        guard e.id == enqueteId else { return .failure(.enqueteDiferente) }
+        guard var e = realizadas.first(where: { $0.id == enqueteId }) else { return .failure(.enqueteDiferente) }
+        guard e.aberta else { return .failure(.semEnqueteAberta) }
         let validas = Set(e.opcoes.map(\.id))
         guard ids.allSatisfy(validas.contains) else { return .failure(.opcaoInvalida) }
         guard Set(ids).count == ids.count,
@@ -80,21 +96,30 @@ public final class EnqueteManagerService: ObservableObject {
         return .success(e)
     }
 
-    /// Encerra a enquete aberta (se houver) e a devolve já encerrada.
+    /// Encerra a enquete `id` (se estiver aberta) e a devolve já encerrada.
     @discardableResult
-    public func encerrar() -> Enquete? {
-        guard var e = atual, e.aberta else { return nil }
+    public func encerrar(id: String) -> Enquete? {
+        guard var e = realizadas.first(where: { $0.id == id }), e.aberta else { return nil }
         consolidar(&e)
         e.estado = .encerrada
+        e.encerradaEm = Date()
         guardar(e)
         return e
     }
 
+    /// Encerra todas as abertas (fim da transmissão, sala fechada) e as devolve encerradas, da mais antiga para a mais nova.
+    @discardableResult
+    public func encerrarTodas() -> [Enquete] {
+        abertas.reversed().compactMap { encerrar(id: $0.id) }
+    }
+
     /// Chamar depois de uma fusão na lista de presença: o voto de quem foi fundido passa à pessoa que ficou.
     public func consolidarVotos() {
-        guard var e = atual, e.aberta else { return }
-        consolidar(&e)
-        if e != atual { guardar(e) }
+        for original in abertas {
+            var e = original
+            consolidar(&e)
+            if e != original { guardar(e) }
+        }
     }
 
     /// Reata votos de ids fundidos (`resolverId`); se as duas pessoas já tinham votado, vale o mais recente. O(V).
@@ -112,14 +137,21 @@ public final class EnqueteManagerService: ObservableObject {
         }
     }
 
-    /// Entrega as enquetes da transmissão para o CSV e zera o histórico (a `atual` continua no painel).
+    /// Entrega as enquetes da transmissão para o CSV e zera o histórico (as enquetes continuam no painel).
     public func retirarParaSalvar() -> [Enquete] {
         defer { historico = [] }
         return historico
     }
 
+    /// Troca a enquete na lista pelo id (voto, encerramento) ou a põe no topo (aberta agora), e a replica no
+    /// histórico. O(R), R ≤ 50.
     private func guardar(_ e: Enquete) {
-        atual = e
+        if let i = realizadas.firstIndex(where: { $0.id == e.id }) {
+            realizadas[i] = e
+        } else {
+            realizadas.insert(e, at: 0)
+            if realizadas.count > Self.maxRealizadas, let i = realizadas.lastIndex(where: { !$0.aberta }) { realizadas.remove(at: i) }
+        }
         if let i = historico.lastIndex(where: { $0.id == e.id }) { historico[i] = e }
     }
 }

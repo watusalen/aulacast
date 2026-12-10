@@ -9,6 +9,12 @@ public final class WebSocketHandlerService {
     public weak var presenceObserver: StudentPresenceObserverProtocol?
     public weak var handRaiseObserver: HandRaiseObserverProtocol?
     public weak var pollObserver: PollObserverProtocol?
+    public weak var gameObserver: GameObserverProtocol?
+    /// Pedido de envio de arquivo (`UPLOAD_REQUEST`): recebe (clientId, nome do participante, arquivo, bytes) e
+    /// devolve o bilhete ou o motivo da recusa. Quem decide é o `UploadReceiverService`.
+    public var aoPedirEnvio: ((_ clientId: String, _ nome: String, _ arquivo: String, _ tamanho: Int64) -> Result<String, RecusaDeEnvio>)?
+    /// Retrato do recebimento (`enabled`, `maxBytes`), repetido no CONNECTED.
+    private var recebimento: [String: Any] = ["enabled": false, "maxBytes": Int(UploadReceiverService.limitePadrao)]
     public var isChatEnabled: Bool {
         get { lock.lock(); defer { lock.unlock() }; return chatLiberado }
         set { lock.lock(); chatLiberado = newValue; lock.unlock() }
@@ -51,8 +57,8 @@ public final class WebSocketHandlerService {
     /// Mensagem fixada no topo do chat da turma, repetida no CONNECTED pelo mesmo motivo
     /// dos arquivos: quem entra no meio da aula precisa ver o link que o professor fixou.
     private var mensagemFixada: String?
-    /// Retrato da enquete atual (sem voto de ninguém), repetido no CONNECTED; `nil` sem enquete.
-    private var enquete: [String: Any]?
+    /// Retratos das enquetes abertas (ou da última encerrada), sem voto de ninguém, repetidos no CONNECTED.
+    private var enquetes: [[String: Any]] = []
     /// Quando cada IP votou, para o limite de `POLL_VOTE` (por IP: reconectar não zera a conta).
     private var votosRecentes: [String: [Date]] = [:]
     /// No máximo 10 votos a cada 10 s por IP; o resto é ignorado.
@@ -60,6 +66,9 @@ public final class WebSocketHandlerService {
     /// Teto do que um `POLL_VOTE` pode trazer (a enquete tem no máximo 6 opções).
     static let maxOpcoesNoVoto = 6
     static let maxTamanhoDeId = 64
+    /// Jogadas do 21 por conexão: no máximo 30 a cada 10 s (uma rodada tem poucas jogadas; o resto é abuso).
+    static let limiteDeJogadas = (quantidade: 30, janela: TimeInterval(10))
+    private var jogadasRecentes: [String: [Date]] = [:]
     private let lock = NSLock()
     /// Medições que cada aluno faz do próprio vídeo (`METRICS`), mostradas à turma no `METRICS_TABLE`.
     public let metricas: StudentMetricsBook
@@ -318,10 +327,12 @@ public final class WebSocketHandlerService {
         }
     }
 
-    /// Guarda o retrato da enquete para o CONNECTED (`nil` limpa).
-    public func anunciarEnquete(_ snapshot: [String: Any]?) {
+    public func anunciarEnquete(_ snapshot: [String: Any]?) { anunciarEnquetes(snapshot.map { [$0] } ?? []) }
+
+    /// Guarda os retratos das enquetes para o CONNECTED (lista vazia limpa).
+    public func anunciarEnquetes(_ snapshots: [[String: Any]]) {
         lock.lock()
-        enquete = snapshot
+        enquetes = snapshots
         lock.unlock()
     }
 
@@ -358,6 +369,28 @@ public final class WebSocketHandlerService {
         return true
     }
 
+    /// Guarda o retrato do recebimento para o CONNECTED.
+    public func anunciarRecebimento(_ retrato: [String: Any]) {
+        lock.lock()
+        recebimento = retrato
+        lock.unlock()
+    }
+
+    /// Conta a jogada na janela da conexão e diz se ainda cabe. O(30).
+    public func permitirJogada(clientId: String, agora: Date = Date()) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let limite = Self.limiteDeJogadas
+        if jogadasRecentes.count > 256 {
+            jogadasRecentes = jogadasRecentes.filter { $0.value.contains { agora.timeIntervalSince($0) < limite.janela } }
+        }
+        var recentes = (jogadasRecentes[clientId] ?? []).filter { agora.timeIntervalSince($0) < limite.janela }
+        guard recentes.count < limite.quantidade else { jogadasRecentes[clientId] = recentes; return false }
+        recentes.append(agora)
+        jogadasRecentes[clientId] = recentes
+        return true
+    }
+
     /// O professor abaixou a mão do aluno: avisa só a conexão dele, para o ícone da mão
     /// sumir da tela do aluno. Se ele já saiu, não há a quem avisar.
     public func abaixarMao(clientId: String) {
@@ -390,15 +423,18 @@ public final class WebSocketHandlerService {
         if consoleDeMetricas { boasVindas["debugConsole"] = "true" }
         // Sem fixada, o campo não vai: o cliente trata ausência como "nada fixado".
         if let mensagemFixada { boasVindas["pinned"] = mensagemFixada }
-        if let enquete { boasVindas["poll"] = enquete }
+        // `polls` leva todas; `poll` (a mais nova) segue para quem só conhece uma.
+        if let primeira = enquetes.first { boasVindas["poll"] = primeira; boasVindas["polls"] = enquetes }
+        boasVindas["upload"] = recebimento
         return boasVindas
     }
 
     public func reset() {
         lock.lock()
         estadoDaTransmissao = ["stream": "idle"]
-        enquete = nil
+        enquetes = []
         votosRecentes.removeAll()
+        jogadasRecentes.removeAll()
         infoDaConexao.removeAll()
         entradaPendente.removeAll()
         lock.unlock()
@@ -724,6 +760,31 @@ public final class WebSocketHandlerService {
                   !opcoes.isEmpty, opcoes.count <= Self.maxOpcoesNoVoto,
                   opcoes.allSatisfy({ !$0.isEmpty && $0.count <= Self.maxTamanhoDeId }) else { return }
             pollObserver?.didReceivePollVote(clientId: clientId, pollId: id, options: opcoes)
+
+        case "GAME_JOIN", "GAME_LEAVE", "GAME_BET", "GAME_ACTION":
+            // Só de quem tem nome validado e dentro do limite. As regras (mesa, vez, saldo) são do JogoManagerService.
+            guard nomeValidado(clientId) != nil, permitirJogada(clientId: clientId) else { return }
+            let valor = payloadDict?["amount"] as? Int
+            let acao = payloadDict?["action"] as? String
+            if let v = valor, !(0...1_000_000).contains(v) { return }
+            if let a = acao, !["hit", "stand", "double"].contains(a) { return }
+            gameObserver?.didReceiveGameMessage(clientId: clientId, type: type, amount: valor, action: acao)
+
+        case "UPLOAD_REQUEST":
+            // Só de quem tem nome validado e dentro do limite. O tamanho e o nome são conferidos de novo no serviço.
+            guard let nome = nomeValidado(clientId), permitirJogada(clientId: clientId),
+                  let arquivo = payloadDict?["name"] as? String, !arquivo.isEmpty, arquivo.count <= 512,
+                  let tamanho = (payloadDict?["size"] as? NSNumber)?.int64Value, tamanho >= 0 else { return }
+            let resposta: [String: Any]
+            switch aoPedirEnvio?(clientId, nome, arquivo, tamanho) ?? .failure(.desligado) {
+            case .success(let bilhete): resposta = ["token": bilhete]
+            case .failure(let motivo):
+                let limite = (recebimento["maxBytes"] as? Int).map(Int64.init) ?? UploadReceiverService.limitePadrao
+                resposta = ["reason": motivo.rawValue, "message": motivo.mensagem(limiteBytes: limite)]
+            }
+            if let json = Self.serializar(["type": resposta["token"] == nil ? "UPLOAD_REJECTED" : "UPLOAD_READY", "payload": resposta]) {
+                sendTextFrame(connection: connection, text: json)
+            }
 
         case "IDENTIFY":
             let nome = (payloadDict?["name"] as? String)?

@@ -183,7 +183,7 @@ Foi retirado e voltou a pedido da turma, como um ícone pequeno ao lado do campo
   2. Cada participante recebe o aviso "Nova enquete" no chat, abre a aba Enquete, marca e envia o voto; depois vê as barras ao vivo e pode mudar o voto.
   3. O anfitrião acompanha barras, "X de N participantes votaram" e, se nominal, quem votou em quê; clica em "Encerrar enquete".
   4. Todos veem o resultado final. Ao parar a transmissão, o CSV é salvo e um aviso mostra "Enquetes salvas (N)".
-- **Fluxo Alternativo:** com uma enquete aberta, "Nova enquete" abre o formulário ("Abrir esta encerra a atual"); começar a transmissão com uma enquete aberta na sala de espera a encerra ("A enquete foi encerrada porque a transmissão começou"); pergunta vazia, menos de 2 opções ou opções repetidas mostram o motivo no formulário e nada é aberto.
+- **Fluxo Alternativo:** com uma enquete aberta, "Nova enquete" abre o formulário ("Abrir esta encerra a atual"); começar a transmissão com uma enquete aberta na sala de espera não a encerra (ADR-012); "x de y votaram" é por pessoa e, em enquete nominal, tocar nele abre a lista de quem votou e de quem não votou, com acesso ao perfil; pergunta vazia, menos de 2 opções ou opções repetidas mostram o motivo no formulário e nada é aberto.
 
 ---
 

@@ -35,13 +35,10 @@ func testesOcultacaoDoApp(_ assertTest: (Bool, String) -> Void) async {
     let store = HiddenAppsStore(defaults: prefs)
 
     let padrao = ScreenCaptureService(store: store, preferencias: prefs)
-    assertTest(padrao.mostrarOAulaCast == false, "Padrão: o AulaCast vem oculto da transmissão")
+    assertTest(padrao.mostrarOAulaCast == false, "Padrão: o AulaCast sai da captura da tela inteira")
 
+    // Uma escolha antiga de mostrar (de quando havia o interruptor) não vale mais.
     prefs.set(true, forKey: ScreenCaptureService.chaveMostrarOAulaCast)
-    let liberado = ScreenCaptureService(store: store, preferencias: prefs)
-    assertTest(liberado.mostrarOAulaCast == true, "A escolha de mostrar o AulaCast é lembrada na próxima abertura")
-
-    prefs.set(false, forKey: ScreenCaptureService.chaveMostrarOAulaCast)
-    let denovo = ScreenCaptureService(store: store, preferencias: prefs)
-    assertTest(denovo.mostrarOAulaCast == false, "Voltar a ocultar também é lembrado")
+    let antigo = ScreenCaptureService(store: store, preferencias: prefs)
+    assertTest(antigo.mostrarOAulaCast == false, "Preferência antiga de mostrar é ignorada")
 }

@@ -1,6 +1,7 @@
 /**
  * Painel "Enquete" do participante (ADR-011). Recebe `POLL_OPENED`, `POLL_RESULT` e `POLL_CLOSED`
- * (e o retrato `poll` do `CONNECTED`), desenha tudo dentro de `#pollArea` e envia `POLL_VOTE`.
+ * (e o retrato `polls` do `CONNECTED`), desenha tudo dentro de `#pollArea` e envia `POLL_VOTE`.
+ * Várias enquetes podem estar abertas ao mesmo tempo: cada uma tem o próprio voto e o próprio estado.
  *
  * Todo texto vindo do servidor (pergunta, opções) entra só por `textContent`, nunca como HTML.
  * Os totais só chegam depois que o participante votou, ou com a enquete encerrada.
@@ -39,81 +40,107 @@ export class PollPanel {
     this.raiz = document.getElementById('pollArea');
     this.enviar = enviar || (() => {});
     this.onNovidade = onNovidade || (() => {});
-    /** { id, pergunta, opcoes:[{id,texto}], multipla, anonima, aberta, totais, votantes, meu } */
-    this.enquete = null;
-    this.rascunho = [];
-    this.editando = false;
-    this.aguardandoResposta = false;
-    this.enviado = [];
-    this.entradas = [];
-    this.botaoEnviar = null;
+    /**
+     * Da mais nova para a mais antiga. Cada uma: { id, pergunta, opcoes:[{id,texto}], multipla, anonima, aberta,
+     * totais, votantes, meu, rascunho, editando, aguardando, enviado, entradas, botaoEnviar, titulo }.
+     */
+    this.enquetes = [];
+    /** Região anunciada pelo leitor de tela; fica fora do que o render() recria. */
+    this.aviso = el('div', 'so-leitor');
+    this.aviso.setAttribute('role', 'status');
+    this.aviso.setAttribute('aria-live', 'polite');
+    this.focarEm = null;
     this.render();
   }
 
-  /** `CONNECTED.poll`: quem entra ou reconecta. Não é novidade; mantém o que já se sabe da mesma enquete. */
-  aplicarRetrato(poll) {
-    const nova = this.lerEnquete(poll);
-    if (!nova) {
-      this.enquete = null;
-    } else {
-      const mesma = this.enquete && this.enquete.id === nova.id;
-      if (mesma && nova.aberta) {
-        nova.totais = this.enquete.totais;
-        nova.votantes = this.enquete.votantes;
+  /** A enquete mais recente (compatível com quem só conhece uma). */
+  get enquete() { return this.enquetes[0] || null; }
+
+  /** A que os atalhos sem id usam: a aberta mais nova, ou a mais recente. */
+  alvo(id) {
+    if (id) return this.enquetes.find((e) => e.id === id) || null;
+    return this.enquetes.find((e) => e.aberta) || this.enquete;
+  }
+
+  anunciar(texto) {
+    this.aviso.textContent = '';
+    this.aviso.textContent = texto;
+  }
+
+  /** `CONNECTED.polls` (ou só `poll`): quem entra ou reconecta. Não é novidade; mantém o que já se sabe de cada uma. */
+  aplicarRetrato(poll, polls) {
+    const retratos = Array.isArray(polls) && polls.length > 0 ? polls : (poll ? [poll] : []);
+    const novas = [];
+    for (const r of retratos) {
+      const nova = this.lerEnquete(r);
+      if (!nova) continue;
+      const antiga = this.enquetes.find((e) => e.id === nova.id);
+      if (antiga) {
+        if (nova.aberta) { nova.totais = antiga.totais; nova.votantes = antiga.votantes; }
+        nova.meu = antiga.meu;
+        nova.rascunho = antiga.rascunho;
+        nova.editando = antiga.editando;
+        nova.aguardando = antiga.aguardando;
+        nova.enviado = antiga.enviado;
       }
-      if (mesma) nova.meu = this.enquete.meu;
-      if (!mesma) this.rascunho = [];
-      if (poll.state === 'closed') {
+      if (r.state === 'closed') {
         nova.aberta = false;
-        this.lerResultado(nova, poll);
+        this.lerResultado(nova, r);
       }
-      this.enquete = nova;
+      novas.push(nova);
     }
+    this.enquetes = novas;
     this.render();
   }
 
   aoAbrir(payload) {
     const nova = this.lerEnquete(payload);
     if (!nova) return;
-    this.enquete = nova;
-    this.rascunho = [];
-    this.editando = false;
-    this.aguardandoResposta = false;
+    this.enquetes = this.enquetes.filter((e) => e.id !== nova.id);
+    this.enquetes.unshift(nova);
     this.render();
+    this.anunciar(`Nova enquete: ${nova.pergunta}`);
     this.onNovidade('aberta', nova);
   }
 
   aoReceberResultado(payload) {
-    if (!this.enquete || !payload || payload.id !== this.enquete.id) return;
-    this.lerResultado(this.enquete, payload);
+    const e = payload ? this.alvo(payload.id) : null;
+    if (!e || e.id !== payload.id) return;
+    this.lerResultado(e, payload);
     // Só a resposta ao NOSSO envio fecha a edição; o resultado de outro voto não a interrompe.
-    if (this.aguardandoResposta) {
-      this.aguardandoResposta = false;
-      this.editando = false;
-      this.enquete.meu = this.enviado.slice();
-      guardarVoto(this.enquete.id, this.enquete.meu);
-    } else if (this.editando) {
+    if (e.aguardando) {
+      e.aguardando = false;
+      e.editando = false;
+      e.meu = e.enviado.slice();
+      guardarVoto(e.id, e.meu);
+      this.focarEm = e.id;
+      this.anunciar(`Voto enviado: ${this.textoDe(e, e.meu)}`);
+    } else if (e.editando) {
       return; // escolhendo: a tela só tem as opções, e recriá-las tiraria o foco de quem usa o teclado
     }
     this.render();
   }
 
-  /** Depois de (re)conectar e identificar: reenvia o voto guardado (idempotente; religa o voto à identidade atual). */
+  /** Depois de (re)conectar e identificar: reenvia o voto guardado de cada enquete aberta (idempotente; religa o voto à identidade atual). */
   reenviarVotoGuardado() {
-    const e = this.enquete;
-    if (!e || !e.aberta || e.meu.length === 0) return;
-    this.enviar({ type: 'POLL_VOTE', payload: { id: e.id, options: e.meu.slice() } });
+    for (const e of this.enquetes) {
+      if (!e.aberta || e.meu.length === 0) continue;
+      this.enviar({ type: 'POLL_VOTE', payload: { id: e.id, options: e.meu.filter((o) => e.opcoes.some((x) => x.id === o)) } });
+    }
   }
 
   aoEncerrar(payload) {
-    if (!this.enquete || !payload || payload.id !== this.enquete.id) return;
-    const estavaAberta = this.enquete.aberta;
-    this.enquete.aberta = false;
-    this.lerResultado(this.enquete, payload);
-    this.editando = false;
-    this.aguardandoResposta = false;
+    const e = payload ? this.alvo(payload.id) : null;
+    if (!e || e.id !== payload.id) return;
+    const estavaAberta = e.aberta;
+    e.aberta = false;
+    this.lerResultado(e, payload);
+    e.editando = false;
+    e.aguardando = false;
+    this.focarEm = e.id;
+    if (estavaAberta) this.anunciar('Enquete encerrada. Resultado final disponível');
     this.render();
-    if (estavaAberta) this.onNovidade('encerrada', this.enquete);
+    if (estavaAberta) this.onNovidade('encerrada', e);
   }
 
   // MARK: - Leitura do que chega (validada: o servidor é confiável, mas a página não quebra com lixo)
@@ -126,7 +153,8 @@ export class PollPanel {
     if (opcoes.length === 0) return null;
     return {
       id: p.id, pergunta: p.question, opcoes, multipla: p.multiple === true, anonima: p.anonymous === true,
-      aberta: true, totais: null, votantes: 0, meu: lerVotoGuardado(p.id)
+      aberta: true, totais: null, votantes: 0, meu: lerVotoGuardado(p.id),
+      rascunho: [], editando: false, aguardando: false, enviado: [], entradas: [], botaoEnviar: null, titulo: null
     };
   }
 
@@ -137,34 +165,37 @@ export class PollPanel {
 
   // MARK: - Ações
 
-  marcar(id) {
-    const e = this.enquete;
+  marcar(id, enqueteId) {
+    const e = this.alvo(enqueteId);
     if (!e || !e.aberta) return;
     if (!e.multipla) {
-      this.rascunho = [id];
+      e.rascunho = [id];
     } else {
-      this.rascunho = this.rascunho.includes(id) ? this.rascunho.filter((x) => x !== id) : this.rascunho.concat(id);
+      e.rascunho = e.rascunho.includes(id) ? e.rascunho.filter((x) => x !== id) : e.rascunho.concat(id);
     }
     // Sem recriar as opções: quem usa o teclado não perde o foco a cada marcação.
-    for (const { id: opcao, entrada, rotulo } of this.entradas) {
-      const marcada = this.rascunho.includes(opcao);
+    for (const { id: opcao, entrada, rotulo } of e.entradas) {
+      const marcada = e.rascunho.includes(opcao);
       entrada.checked = marcada;
       rotulo.className = marcada ? 'poll-opcao selecionada' : 'poll-opcao';
     }
-    if (this.botaoEnviar) this.botaoEnviar.disabled = this.rascunho.length === 0;
+    if (e.botaoEnviar) e.botaoEnviar.disabled = e.rascunho.length === 0;
   }
 
-  enviarVoto() {
-    const e = this.enquete;
-    if (!e || !e.aberta || this.rascunho.length === 0) return;
-    this.aguardandoResposta = true;
-    this.enviado = this.rascunho.slice();
-    this.enviar({ type: 'POLL_VOTE', payload: { id: e.id, options: this.rascunho.slice() } });
+  enviarVoto(enqueteId) {
+    const e = this.alvo(enqueteId);
+    if (!e || !e.aberta || e.rascunho.length === 0) return;
+    e.aguardando = true;
+    e.enviado = e.rascunho.slice();
+    this.enviar({ type: 'POLL_VOTE', payload: { id: e.id, options: e.rascunho.slice() } });
   }
 
-  mudarVoto() {
-    this.editando = true;
-    this.rascunho = this.enquete ? this.enquete.meu.slice() : [];
+  mudarVoto(enqueteId) {
+    const e = this.alvo(enqueteId);
+    if (!e) return;
+    e.editando = true;
+    e.rascunho = e.meu.slice();
+    this.focarEm = e.id;
     this.render();
   }
 
@@ -173,36 +204,51 @@ export class PollPanel {
   render() {
     if (!this.raiz) return;
     while (this.raiz.firstChild) this.raiz.removeChild(this.raiz.firstChild);
-    this.entradas = [];
-    this.botaoEnviar = null;
-    const e = this.enquete;
-    if (!e) {
+    this.raiz.appendChild(this.aviso);
+    if (this.enquetes.length === 0) {
       const vazio = el('div', 'vazio');
       vazio.appendChild(el('p', 'vazio-titulo', 'Nenhuma enquete agora'));
       vazio.appendChild(el('p', 'vazio-sub', 'Quando o anfitrião abrir uma, ela aparece aqui'));
       this.raiz.appendChild(vazio);
       return;
     }
+    // As abertas primeiro (mais nova no topo); as encerradas depois, na mesma ordem.
+    const ordem = this.enquetes.filter((e) => e.aberta).concat(this.enquetes.filter((e) => !e.aberta));
+    for (const e of ordem) this.raiz.appendChild(this.desenharEnquete(e));
+    if (this.focarEm) {
+      const alvo = this.enquetes.find((e) => e.id === this.focarEm);
+      this.focarEm = null;
+      if (alvo && alvo.titulo && typeof alvo.titulo.focus === 'function') alvo.titulo.focus();
+    }
+  }
 
-    this.raiz.appendChild(this.cabecalho(e));
+  desenharEnquete(e) {
+    e.entradas = [];
+    e.botaoEnviar = null;
+    const bloco = el('section', 'poll-bloco');
+    bloco.appendChild(this.cabecalho(e));
     const votou = e.meu.length > 0;
     if (!e.aberta) {
-      this.raiz.appendChild(this.barras(e));
-      this.raiz.appendChild(el('p', 'poll-meta', votou
+      bloco.appendChild(this.barras(e));
+      bloco.appendChild(el('p', 'poll-meta', votou
         ? `Você votou em: ${this.textoDe(e, e.meu)}`
         : 'Você não votou'));
-    } else if (!votou || this.editando) {
-      this.raiz.appendChild(this.opcoes(e));
-      this.raiz.appendChild(this.botaoDeEnvio(votou));
+      if (e.multipla) bloco.appendChild(el('p', 'poll-meta', 'Percentuais sobre quem votou; cada um podia marcar mais de uma opção'));
+    } else if (!votou || e.editando) {
+      bloco.appendChild(this.opcoes(e));
+      const rodape = el('div', 'poll-rodape');
+      rodape.appendChild(this.botaoDeEnvio(e, votou));
+      bloco.appendChild(rodape);
     } else {
-      this.raiz.appendChild(el('div', 'poll-confirmacao', `Voto enviado: ${this.textoDe(e, e.meu)}`));
-      this.raiz.appendChild(this.barras(e));
-      this.raiz.appendChild(el('p', 'poll-meta', `${plural(e.votantes, 'participante já votou', 'participantes já votaram')}`));
-      const mudar = el('button', 'botao botao-texto', 'Mudar meu voto');
+      bloco.appendChild(el('div', 'poll-confirmacao', `Voto enviado: ${this.textoDe(e, e.meu)}`));
+      bloco.appendChild(this.barras(e));
+      bloco.appendChild(el('p', 'poll-meta', `${plural(e.votantes, 'participante já votou', 'participantes já votaram')}${e.multipla ? '. Cada um pode marcar mais de uma opção, então a soma pode passar de 100%' : ''}`));
+      const mudar = el('button', 'botao botao-grande botao-texto', 'Mudar meu voto');
       mudar.setAttribute('type', 'button');
-      mudar.addEventListener('click', () => this.mudarVoto());
-      this.raiz.appendChild(mudar);
+      mudar.addEventListener('click', () => this.mudarVoto(e.id));
+      bloco.appendChild(mudar);
     }
+    return bloco;
   }
 
   textoDe(e, ids) {
@@ -211,11 +257,15 @@ export class PollPanel {
 
   cabecalho(e) {
     const cartao = el('div', 'poll-cartao');
-    cartao.appendChild(el('p', 'poll-pergunta', e.pergunta));
+    const pergunta = el('h2', 'poll-pergunta', e.pergunta);
+    pergunta.id = `pollPergunta-${e.id}`;
+    pergunta.setAttribute('tabindex', '-1');
+    e.titulo = pergunta;
+    cartao.appendChild(pergunta);
     const tags = el('div', 'poll-tags');
-    tags.appendChild(el('span', 'poll-tag', e.multipla ? 'Marque uma ou mais' : 'Marque uma'));
-    tags.appendChild(el('span', e.anonima ? 'poll-tag poll-tag-anonima' : 'poll-tag',
-      e.anonima ? 'Votos anônimos' : 'O anfitrião vê quem votou'));
+    // Os mesmos chips do app do anfitrião (Mac), para os dois lados contarem a mesma história.
+    tags.appendChild(el('span', 'poll-tag', e.multipla ? 'Múltipla escolha' : 'Escolha única'));
+    if (e.anonima) tags.appendChild(el('span', 'poll-tag poll-tag-anonima', 'Votos anônimos'));
     if (!e.aberta) tags.appendChild(el('span', 'poll-tag', 'Encerrada'));
     cartao.appendChild(tags);
     return cartao;
@@ -223,28 +273,30 @@ export class PollPanel {
 
   opcoes(e) {
     const lista = el('div', 'poll-opcoes');
+    lista.setAttribute('role', e.multipla ? 'group' : 'radiogroup');
+    lista.setAttribute('aria-labelledby', `pollPergunta-${e.id}`);
     for (const o of e.opcoes) {
-      const marcada = this.rascunho.includes(o.id);
+      const marcada = e.rascunho.includes(o.id);
       const rotulo = el('label', marcada ? 'poll-opcao selecionada' : 'poll-opcao');
       const entrada = el('input');
       entrada.setAttribute('type', e.multipla ? 'checkbox' : 'radio');
-      entrada.setAttribute('name', 'poll-opcao');
+      entrada.setAttribute('name', `poll-${e.id}`);
       entrada.checked = marcada;
-      entrada.addEventListener('change', () => this.marcar(o.id));
+      entrada.addEventListener('change', () => this.marcar(o.id, e.id));
       rotulo.appendChild(entrada);
-      this.entradas.push({ id: o.id, entrada, rotulo });
+      e.entradas.push({ id: o.id, entrada, rotulo });
       rotulo.appendChild(el('span', 'poll-opcao-texto', o.texto));
       lista.appendChild(rotulo);
     }
     return lista;
   }
 
-  botaoDeEnvio(jaVotou) {
-    const botao = el('button', 'botao botao-preenchido', jaVotou ? 'Salvar novo voto' : 'Enviar voto');
+  botaoDeEnvio(e, jaVotou) {
+    const botao = el('button', 'botao botao-grande botao-preenchido', jaVotou ? 'Salvar novo voto' : 'Enviar voto');
     botao.setAttribute('type', 'button');
-    botao.disabled = this.rascunho.length === 0;
-    botao.addEventListener('click', () => this.enviarVoto());
-    this.botaoEnviar = botao;
+    botao.disabled = e.rascunho.length === 0;
+    botao.addEventListener('click', () => this.enviarVoto(e.id));
+    e.botaoEnviar = botao;
     return botao;
   }
 
@@ -253,12 +305,19 @@ export class PollPanel {
     const totais = e.totais || {};
     for (const o of e.opcoes) {
       const n = Number(totais[o.id]) || 0;
-      const pct = e.votantes > 0 ? Math.round((n / e.votantes) * 100) : 0;
-      const linha = el('div', e.meu.includes(o.id) ? 'poll-barra meu' : 'poll-barra');
+      const pct = e.votantes > 0 ? Math.min(100, Math.round((n / e.votantes) * 100)) : 0;
+      const meu = e.meu.includes(o.id);
+      const linha = el('div', meu ? 'poll-barra meu' : 'poll-barra');
       const topo = el('div', 'poll-barra-topo');
       topo.appendChild(el('span', 'poll-barra-texto', o.texto));
+      if (meu) topo.appendChild(el('span', 'poll-seu-voto', '✓ Seu voto'));
       topo.appendChild(el('b', 'poll-barra-valor', `${n} (${pct}%)`));
       const trilho = el('div', 'poll-barra-trilho');
+      trilho.setAttribute('role', 'progressbar');
+      trilho.setAttribute('aria-valuemin', '0');
+      trilho.setAttribute('aria-valuemax', '100');
+      trilho.setAttribute('aria-valuenow', String(pct));
+      trilho.setAttribute('aria-valuetext', `${o.texto}: ${plural(n, 'voto', 'votos')}, ${pct}%`);
       const preenchida = el('i');
       preenchida.style.width = `${pct}%`;
       trilho.appendChild(preenchida);

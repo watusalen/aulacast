@@ -244,11 +244,41 @@ struct M3Icone: View {
         "wifi_off": 0xE648,
     ]
 
+    /// Ícones que não estão na fonte reduzida do app e são desenhados como forma (herdam cor e tamanho).
+    static let desenhados: Set<String> = ["bar_chart", "gamepad", "apps", "upload", "carta", "chevron_left", "remove"]
+
+    @ViewBuilder
     var body: some View {
-        Text(String(Character(UnicodeScalar(Self.codigos[nome] ?? 0xE88E) ?? "?")))
-            .font(fonte)
-            .frame(width: tamanho, height: tamanho)
-            .accessibilityHidden(true)
+        if nome == "bar_chart" {
+            GraficoDeBarras()
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        } else if nome == "apps" {
+            GradeDeApps()
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        } else if nome == "carta" {
+            CartaDeEspadas()
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        } else if nome == "chevron_left" || nome == "remove" {
+            TracoSimples(menos: nome == "remove")
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        } else if nome == "upload" {
+            EnviarParaCima()
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        } else if nome == "gamepad" {
+            ControleDeJogo()
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        } else {
+            Text(String(Character(UnicodeScalar(Self.codigos[nome] ?? 0xE88E) ?? "?")))
+                .font(fonte)
+                .frame(width: tamanho, height: tamanho)
+                .accessibilityHidden(true)
+        }
     }
 
     private var fonte: Font {
@@ -257,6 +287,129 @@ struct M3Icone: View {
             return Font(nsFont)
         }
         return .system(size: tamanho * 0.8)
+    }
+}
+
+/// Gráfico de barras do Material (`bar_chart`), três barras de cantos arredondados numa grade de 24.
+struct GraficoDeBarras: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 24
+        let barras: [(x: CGFloat, topo: CGFloat)] = [(4, 12), (10, 4), (16, 9)]
+        var p = Path()
+        for b in barras {
+            p.addRoundedRect(in: CGRect(x: rect.minX + b.x * u, y: rect.minY + b.topo * u, width: 4 * u, height: (20 - b.topo) * u),
+                             cornerSize: CGSize(width: 1.5 * u, height: 1.5 * u))
+        }
+        return p
+    }
+}
+
+/// Carta de baralho com um naipe de espadas (o Vinte-e-um), numa grade de 24. Herda cor e tamanho.
+struct CartaDeEspadas: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * u) }
+        let contorno = Path(roundedRect: CGRect(x: rect.minX + 4.5 * u, y: rect.minY + 2.5 * u, width: 15 * u, height: 19 * u),
+                            cornerSize: CGSize(width: 2.6 * u, height: 2.6 * u))
+            .strokedPath(StrokeStyle(lineWidth: 1.7 * u, lineCap: .round, lineJoin: .round))
+        // Espadas: topo em (12, 8.2), 8,5 de altura e 7,6 de largura.
+        let cx: CGFloat = 12, t: CGFloat = 8.2, h: CGFloat = 8.5, w: CGFloat = 7.6
+        var naipe = Path()
+        naipe.move(to: pt(cx, t))
+        naipe.addCurve(to: pt(cx - w / 2, t + h * 0.62), control1: pt(cx - w * 0.12, t + h * 0.18), control2: pt(cx - w / 2, t + h * 0.36))
+        naipe.addCurve(to: pt(cx - w * 0.04, t + h * 0.74), control1: pt(cx - w / 2, t + h * 0.95), control2: pt(cx - w * 0.2, t + h * 0.9))
+        naipe.addLine(to: pt(cx - w * 0.22, t + h))
+        naipe.addLine(to: pt(cx + w * 0.22, t + h))
+        naipe.addLine(to: pt(cx + w * 0.04, t + h * 0.74))
+        naipe.addCurve(to: pt(cx + w / 2, t + h * 0.62), control1: pt(cx + w * 0.2, t + h * 0.9), control2: pt(cx + w / 2, t + h * 0.95))
+        naipe.addCurve(to: pt(cx, t), control1: pt(cx + w / 2, t + h * 0.36), control2: pt(cx + w * 0.12, t + h * 0.18))
+        naipe.closeSubpath()
+        var p = contorno
+        p.addPath(naipe)
+        return p
+    }
+}
+
+/// `chevron_left` e `remove` do Material, que faltam na fonte reduzida: traço de 2 numa grade de 24.
+struct TracoSimples: Shape {
+    var menos = false
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * u) }
+        var p = Path()
+        if menos {
+            p.move(to: pt(6, 12)); p.addLine(to: pt(18, 12))
+        } else {
+            p.move(to: pt(14.5, 6.5)); p.addLine(to: pt(9, 12)); p.addLine(to: pt(14.5, 17.5))
+        }
+        return p.strokedPath(StrokeStyle(lineWidth: 2 * u, lineCap: .round, lineJoin: .round))
+    }
+}
+
+/// `upload` do Material: o par do `download` (a mesma bandeja), com a seta apontando para cima.
+/// Traço de 2 numa grade de 24, pontas arredondadas; herda cor e tamanho.
+struct EnviarParaCima: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 24
+        func ponto(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * u) }
+        var p = Path()
+        // Seta: haste e ponta.
+        p.move(to: ponto(12, 16)); p.addLine(to: ponto(12, 4))
+        p.move(to: ponto(7, 9)); p.addLine(to: ponto(12, 4)); p.addLine(to: ponto(17, 9))
+        // Bandeja: um "U" de cantos arredondados embaixo.
+        p.move(to: ponto(5, 15))
+        p.addLine(to: ponto(5, 18))
+        p.addQuadCurve(to: ponto(7, 20), control: ponto(5, 20))
+        p.addLine(to: ponto(17, 20))
+        p.addQuadCurve(to: ponto(19, 18), control: ponto(19, 20))
+        p.addLine(to: ponto(19, 15))
+        return p.strokedPath(StrokeStyle(lineWidth: 2 * u, lineCap: .round, lineJoin: .round))
+    }
+}
+
+/// Grade 3×3 de pontos (`apps` do Material): o botão "Ferramentas". Herda cor e tamanho.
+struct GradeDeApps: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 24
+        var p = Path()
+        for linha in 0..<3 {
+            for coluna in 0..<3 {
+                let cx = (5 + CGFloat(coluna) * 7) * u, cy = (5 + CGFloat(linha) * 7) * u
+                p.addEllipse(in: CGRect(x: rect.minX + cx - 2 * u, y: rect.minY + cy - 2 * u, width: 4 * u, height: 4 * u))
+            }
+        }
+        return p
+    }
+}
+
+/// Controle de videogame em contorno (o jogo da sala de espera), numa grade de 24. Herda cor e tamanho.
+struct ControleDeJogo: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = min(rect.width, rect.height) / 24
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * u) }
+        var corpo = Path()
+        corpo.move(to: P(7.5, 7))
+        corpo.addLine(to: P(16.5, 7))
+        corpo.addCurve(to: P(21.6, 12), control1: P(19, 7), control2: P(21, 9))
+        corpo.addCurve(to: P(20, 17.5), control1: P(22, 14.5), control2: P(22, 16.5))
+        corpo.addCurve(to: P(16.8, 15.8), control1: P(18.5, 18.2), control2: P(17.5, 16.8))
+        corpo.addCurve(to: P(15.4, 15), control1: P(16.4, 15.2), control2: P(16, 15))
+        corpo.addLine(to: P(8.6, 15))
+        corpo.addCurve(to: P(7.2, 15.8), control1: P(8, 15), control2: P(7.6, 15.2))
+        corpo.addCurve(to: P(4, 17.5), control1: P(6.5, 16.8), control2: P(5.5, 18.2))
+        corpo.addCurve(to: P(2.4, 12), control1: P(2, 16.5), control2: P(2, 14.5))
+        corpo.addCurve(to: P(7.5, 7), control1: P(3, 9), control2: P(5, 7))
+        corpo.closeSubpath()
+        var p = corpo.strokedPath(StrokeStyle(lineWidth: 1.6 * u, lineCap: .round, lineJoin: .round))
+        // Cruz à esquerda e dois botões à direita.
+        var cruz = Path()
+        cruz.addRect(CGRect(x: rect.minX + 6.7 * u, y: rect.minY + 8.7 * u, width: 1.6 * u, height: 4.6 * u))
+        cruz.addRect(CGRect(x: rect.minX + 5.2 * u, y: rect.minY + 10.2 * u, width: 4.6 * u, height: 1.6 * u))
+        // As barras se sobrepõem no centro: une-as num contorno só para o preenchimento não furar.
+        p.addPath(cruz)
+        p.addEllipse(in: CGRect(x: rect.minX + 14.9 * u, y: rect.minY + 9.1 * u, width: 2.2 * u, height: 2.2 * u))
+        p.addEllipse(in: CGRect(x: rect.minX + 16.9 * u, y: rect.minY + 11.1 * u, width: 2.2 * u, height: 2.2 * u))
+        return p
     }
 }
 
@@ -423,6 +576,8 @@ struct M3LinhaDeAlternancia: View {
     let titulo: String
     /// Sem legenda a linha mostra só o título (interruptores das enquetes).
     var legenda: String? = nil
+    /// Ícone opcional antes do título.
+    var icone: String? = nil
     @Binding var ligado: Bool
 
     var body: some View {
@@ -430,6 +585,9 @@ struct M3LinhaDeAlternancia: View {
             ligado.toggle()
         } label: {
             HStack(spacing: 12) {
+                if let icone {
+                    M3Icone(nome: icone, tamanho: 24).foregroundColor(M3.onSurfaceVariant)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(titulo)
                         .m3(.titleSmall)
@@ -441,11 +599,8 @@ struct M3LinhaDeAlternancia: View {
                     }
                 }
                 Spacer()
-                Toggle("", isOn: $ligado)
-                    .toggleStyle(.switch)
-                    .tint(M3.primary)
-                    .labelsHidden()
-                    .allowsHitTesting(false)
+                M3Interruptor(ligado: ligado)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -453,6 +608,35 @@ struct M3LinhaDeAlternancia: View {
         }
         .buttonStyle(M3EstiloDeLinha())
         .padding(.horizontal, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(ligado ? "ligado" : "desligado")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Interruptor do Material 3: ligado, trilho primário com polegar maior (on-primary) e check;
+/// desligado, trilho com contorno e polegar pequeno. Só desenho: quem responde ao toque é a linha.
+struct M3Interruptor: View {
+    let ligado: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduzirMovimento
+
+    var body: some View {
+        ZStack(alignment: ligado ? .trailing : .leading) {
+            Capsule()
+                .fill(ligado ? M3.primary : M3.surfaceContainerHighest)
+                .overlay(Capsule().stroke(ligado ? Color.clear : M3.outline, lineWidth: 2))
+            Circle()
+                .fill(ligado ? M3.onPrimary : M3.outline)
+                .frame(width: ligado ? 24 : 16, height: ligado ? 24 : 16)
+                .overlay(
+                    Group {
+                        if ligado { M3Icone(nome: "check", tamanho: 16).foregroundColor(M3.primary) }
+                    }
+                )
+                .padding(.horizontal, ligado ? 2 : 6)
+        }
+        .frame(width: 52, height: 32)
+        .animation(reduzirMovimento ? nil : M3.Mola.padrao, value: ligado)
     }
 }
 

@@ -2,9 +2,14 @@ import SwiftUI
 
 /// As áreas do painel lateral do professor.
 public enum AbaDoPainel: String, CaseIterable, Identifiable {
-    case apresentar, alunos, chat, arquivos, enquete
+    case apresentar, alunos, chat, arquivos, enquete, jogo, ferramentas, configuracoes
 
     public var id: String { rawValue }
+
+    /// As áreas recolhidas no botão "Ferramentas" (o chat e "Escolher tela" ficam soltos na barra).
+    var ehFerramenta: Bool { [.alunos, .arquivos, .enquete, .jogo, .configuracoes].contains(self) }
+    /// O botão "Ferramentas" fica marcado em qualquer uma delas e na própria lista.
+    var pertenceAFerramentas: Bool { self == .ferramentas || ehFerramenta }
 
     var titulo: String {
         switch self {
@@ -12,7 +17,10 @@ public enum AbaDoPainel: String, CaseIterable, Identifiable {
         case .alunos: return "Participantes"
         case .chat: return "Chat da transmissão"
         case .arquivos: return "Arquivos"
-        case .enquete: return "Enquete"
+        case .enquete: return "Enquetes"
+        case .jogo: return "Jogos"
+        case .ferramentas: return "Ferramentas"
+        case .configuracoes: return "Configurações"
         }
     }
 }
@@ -27,21 +35,15 @@ struct SidePanelView: View {
     @ObservedObject var clientManager: ClientManagerService
     @ObservedObject var captureService: ScreenCaptureService
     let aba: AbaDoPainel
+    let irPara: (AbaDoPainel) -> Void
     let fechar: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(aba.titulo)
-                    .m3(.titleLarge)
-                    .foregroundColor(M3.onSurface)
-                Spacer()
-                M3BotaoDeIcone(icone: "close", variante: .padrao, tamanho: 40, ajuda: "Fechar o painel (⌥⌘I)", acao: fechar)
+            // A enquete tem telas próprias e desenha o cabeçalho dela (título e voltar mudam).
+            if aba != .enquete {
+                CabecalhoDoPainel(titulo: aba.titulo, voltar: aba.ehFerramenta ? { irPara(.ferramentas) } : nil, fechar: fechar)
             }
-            .padding(.leading, 24)
-            .padding(.trailing, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
 
             Group {
                 switch aba {
@@ -54,7 +56,13 @@ struct SidePanelView: View {
                 case .arquivos:
                     SharedFilesPanelView(viewModel: viewModel)
                 case .enquete:
-                    EnquetePanelView(viewModel: viewModel)
+                    EnquetePanelView(viewModel: viewModel, voltarAFerramentas: { irPara(.ferramentas) }, fechar: fechar)
+                case .configuracoes:
+                    ConfiguracoesDeRecebimentoView(viewModel: viewModel)
+                case .ferramentas:
+                    FerramentasPanelView(viewModel: viewModel, clientManager: clientManager, abrir: irPara)
+                case .jogo:
+                    JogoPanelView(viewModel: viewModel)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -62,5 +70,31 @@ struct SidePanelView: View {
         }
         .m3Superficie(M3.surface, canto: M3.Canto.extraGrande)
         .id(aba)
+    }
+}
+
+/// Título do painel e botão de fechar; com `voltar`, uma seta à esquerda leva à tela anterior.
+struct CabecalhoDoPainel: View {
+    let titulo: String
+    let voltar: (() -> Void)?
+    let fechar: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let voltar {
+                // Só há a seta para a direita na fonte de ícones do app: girada 180° vira "voltar".
+                M3BotaoDeIcone(icone: "arrow_forward", variante: .padrao, tamanho: 40, ajuda: "Voltar", acao: voltar)
+                    .rotationEffect(.degrees(180))
+            }
+            Text(titulo)
+                .m3(.titleLarge)
+                .foregroundColor(M3.onSurface)
+            Spacer()
+            M3BotaoDeIcone(icone: "close", variante: .padrao, tamanho: 40, ajuda: "Fechar o painel (⌥⌘I)", acao: fechar)
+        }
+        .padding(.leading, voltar == nil ? 24 : 12)
+        .padding(.trailing, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
     }
 }

@@ -34,24 +34,37 @@ func testesEnquete(
         assertTest(m.atual == nil && m.historico.isEmpty, "Enquete: recusada não deixa rastro")
         let limite = (1...6).map { String(repeating: Character(UnicodeScalar(96 + $0)!), count: 60) }
         if case .success(let r) = m.abrir(pergunta: String(repeating: "x", count: 140), opcoes: limite, multipla: false, anonima: false) {
-            assertTest(r.aberta.pergunta.count == 140 && r.aberta.opcoes.count == 6, "Enquete: limites exatos (140, 6 opções de 60) passam")
-            assertTest(r.aberta.percentual(0) == 0 && r.aberta.votantes == 0, "Enquete: sem votos o percentual é 0")
+            assertTest(r.pergunta.count == 140 && r.opcoes.count == 6, "Enquete: limites exatos (140, 6 opções de 60) passam")
+            assertTest(r.percentual(0) == 0 && r.votantes == 0, "Enquete: sem votos o percentual é 0")
         } else { assertTest(false, "Enquete: limites exatos (140, 6 opções de 60) passam") }
     }
     do {
         let m = EnqueteManagerService()
         if case .success(let r) = m.abrir(pergunta: "  Qual?  ", opcoes: [" A ", "", "B"], multipla: false, anonima: false) {
-            assertTest(r.aberta.pergunta == "Qual?" && r.aberta.opcoes.map(\.texto) == ["A", "B"] && r.aberta.opcoes.map(\.id) == ["o0", "o1"], "Enquete: textos aparados, vazias descartadas, ids o0, o1")
+            assertTest(r.pergunta == "Qual?" && r.opcoes.map(\.texto) == ["A", "B"] && r.opcoes.map(\.id) == ["o0", "o1"], "Enquete: textos aparados, vazias descartadas, ids o0, o1")
         } else { assertTest(false, "Enquete: textos aparados") }
 
-        // Uma por vez: abrir outra encerra a anterior, que fica no histórico.
+        // Várias ao mesmo tempo: abrir outra NÃO encerra a anterior.
+        let primeira = m.atual!
         guard case .success(let segunda) = m.abrir(pergunta: "Outra?", opcoes: ops, multipla: true, anonima: true) else { return }
-        assertTest(segunda.anterior?.estado == .encerrada && segunda.anterior?.pergunta == "Qual?", "Enquete: abrir outra encerra a anterior")
-        assertTest(m.atual?.pergunta == "Outra?" && m.historico.count == 2 && m.historico.first?.estado == .encerrada, "Enquete: só uma aberta; a encerrada fica no histórico")
-        assertTest(m.votar(pessoaId: "p", nome: "Ana", enqueteId: segunda.anterior?.id ?? "", opcoes: ["o0"]) == .failure(.enqueteDiferente), "Voto: enquete antiga (id) é recusado")
+        assertTest(m.abertas.count == 2 && m.abertas.allSatisfy { $0.estado == .aberta } && m.abertas.first?.pergunta == "Outra?", "Enquete: abrir outra não encerra a anterior")
+        assertTest(m.atual?.pergunta == "Outra?" && m.historico.count == 2 && m.historico.allSatisfy { $0.estado == .aberta }, "Enquete: as duas ficam abertas e no histórico")
+        let votoNaPrimeira = m.votar(pessoaId: "p", nome: "Ana", enqueteId: primeira.id, opcoes: ["o0"])
+        assertTest((try? votoNaPrimeira.get())?.votantes == 1 && m.abertas.first(where: { $0.id == segunda.id })?.votantes == 0, "Voto: cada enquete tem os próprios votos")
+        assertTest(m.votar(pessoaId: "p", nome: "Ana", enqueteId: "id-inexistente", opcoes: ["o0"]) == .failure(.enqueteDiferente), "Voto: enquete desconhecida (id) é recusada")
+        assertTest(m.encerrar(id: primeira.id)?.estado == .encerrada && m.abertas.count == 1 && m.abertas.first?.id == segunda.id, "Enquete: encerrar uma deixa a outra aberta")
+        assertTest(m.votar(pessoaId: "q", nome: "Bia", enqueteId: primeira.id, opcoes: ["o0"]) == .failure(.semEnqueteAberta), "Voto: enquete encerrada não aceita voto")
+        let _ = m.encerrar(id: primeira.id)
+        // Teto de abertas ao mesmo tempo.
+        let t = EnqueteManagerService()
+        for i in 1...EnqueteManagerService.maxAbertas { _ = t.abrir(pergunta: "Q\(i)", opcoes: ops, multipla: false, anonima: false) }
+        if case .failure(let e) = t.abrir(pergunta: "Extra", opcoes: ops, multipla: false, anonima: false) {
+            assertTest(e == .muitasAbertas, "Enquete: o limite de abertas ao mesmo tempo é recusado")
+        } else { assertTest(false, "Enquete: o limite de abertas ao mesmo tempo é recusado") }
+        assertTest(t.paraConexao.count == EnqueteManagerService.maxAbertas, "Fio: o CONNECTED leva todas as abertas")
 
         // Regras de voto: múltipla escolha (1...N), ids da própria enquete, sem repetição.
-        let id = segunda.aberta.id
+        let id = segunda.id
         func voto(_ pessoa: String, _ ids: [String]) -> Result<Enquete, VotoRecusado> { m.votar(pessoaId: pessoa, nome: pessoa, enqueteId: id, opcoes: ids) }
         assertTest(voto("a", []) == .failure(.quantidadeInvalida), "Voto: vazio é recusado")
         assertTest(voto("a", ["o9"]) == .failure(.opcaoInvalida), "Voto: opção que não é da enquete é recusada")
@@ -69,22 +82,22 @@ func testesEnquete(
         let e = m.atual!
         assertTest(e.votantes == 3 && e.percentual(e.totais["o0"] ?? 0) == 67 && e.percentual(e.totais["o2"] ?? 0) == 33, "Enquete: percentual é a fatia de quem votou (2 de 3 = 67%, 1 de 3 = 33%)")
 
-        m.encerrar()
+        m.encerrarTodas()
         assertTest(voto("d", ["o0"]) == .failure(.semEnqueteAberta), "Voto: enquete encerrada não aceita voto")
         assertTest(m.atual?.votantes == 3, "Enquete: encerrar mantém o resultado")
     }
     do {
         let m = EnqueteManagerService()
         guard case .success(let r) = m.abrir(pergunta: "Q", opcoes: ops, multipla: false, anonima: false) else { return }
-        assertTest(m.votar(pessoaId: "a", nome: "Ana", enqueteId: r.aberta.id, opcoes: ["o0", "o1"]) == .failure(.quantidadeInvalida), "Voto: escolha única com 2 opções é recusada")
-        assertTest((try? m.votar(pessoaId: "a", nome: "Ana", enqueteId: r.aberta.id, opcoes: ["o1"]).get()) != nil, "Voto: escolha única aceita 1")
+        assertTest(m.votar(pessoaId: "a", nome: "Ana", enqueteId: r.id, opcoes: ["o0", "o1"]) == .failure(.quantidadeInvalida), "Voto: escolha única com 2 opções é recusada")
+        assertTest((try? m.votar(pessoaId: "a", nome: "Ana", enqueteId: r.id, opcoes: ["o1"]).get()) != nil, "Voto: escolha única aceita 1")
 
         // O que vai ao fio: abertura sem voto; retrato aberto sem totais; encerrado com totais; nunca o voto de ninguém.
         let e = m.atual!
         assertTest(e.payloadDeAbertura["votes"] == nil && e.payloadDeAbertura["totals"] == nil, "Fio: POLL_OPENED não leva totais nem votos")
         assertTest(e.snapshotParaConexao["totals"] == nil && e.snapshotParaConexao["state"] as? String == "open", "Fio: retrato da enquete aberta não leva totais")
         assertTest(e.payloadDeResultado["mine"] == nil && e.snapshotParaConexao["mine"] == nil && e.payloadDeAbertura["mine"] == nil, "Fio: o servidor nunca manda o voto de ninguém (`mine` não existe)")
-        m.encerrar()
+        m.encerrarTodas()
         assertTest((m.atual!.snapshotParaConexao["totals"] as? [String: Int])?["o1"] == 1, "Fio: retrato da encerrada traz os totais")
         let entregues = m.retirarParaSalvar()
         assertTest(entregues.count == 1 && m.historico.isEmpty && m.atual != nil, "Enquete: entregar para o CSV zera o histórico e mantém a última no painel")
@@ -95,11 +108,11 @@ func testesEnquete(
         let m = EnqueteManagerService()
         guard case .success(let a) = m.abrir(pergunta: "=Cuidado; \"aspas\"", opcoes: ["Sim", "Não"], multipla: false, anonima: false) else { return }
         for (p, n, o) in [("1", "Bia", "o0"), ("2", "ana", "o0"), ("3", "Caio", "o1"), ("4", "Davi", "o0"), ("5", "Eva", "o1")] {
-            _ = m.votar(pessoaId: p, nome: n, enqueteId: a.aberta.id, opcoes: [o])
+            _ = m.votar(pessoaId: p, nome: n, enqueteId: a.id, opcoes: [o])
         }
         guard case .success(let b) = m.abrir(pergunta: "Anônima?", opcoes: ["X", "Y"], multipla: true, anonima: true) else { return }
-        _ = m.votar(pessoaId: "1", nome: "Segredo", enqueteId: b.aberta.id, opcoes: ["o0", "o1"])
-        m.encerrar()
+        _ = m.votar(pessoaId: "1", nome: "Segredo", enqueteId: b.id, opcoes: ["o0", "o1"])
+        m.encerrarTodas()
         let dados = EnqueteCSV.gerar(enquetes: m.historico)
         let texto = String(decoding: dados, as: UTF8.self)
         let linhas = texto.components(separatedBy: "\r\n")
@@ -235,12 +248,17 @@ func testesEnquete(
         await esperar()
         assertTest(servidor.mensagensDeEnquete.last?.type == "POLL_OPENED" && servidor.mensagensDeEnquete.last?.clientId == "b1", "Voto defasado: a conexão recebe a enquete atual")
 
-        // Abrir outra encerra a anterior: o anfitrião é avisado e os participantes recebem o resultado.
+        // Abrir outra NÃO encerra a anterior: as duas seguem abertas e ninguém recebe POLL_CLOSED.
         servidor.mensagensDeEnquete.removeAll()
+        let idAnterior = vm.enquetes.atual?.id ?? ""
         _ = vm.abrirEnquete(pergunta: "Outra?", opcoes: ["A", "B"], multipla: true, anonima: true)
-        assertTest(vm.recadoDaEnquete == "A enquete anterior foi encerrada para abrir esta", "Enquete: o anfitrião é avisado de que a anterior foi encerrada")
+        assertTest(vm.recadoDaEnquete == nil && vm.enquetes.abertas.count == 2, "Enquete: abrir outra não encerra a anterior")
+        assertTest(servidor.mensagensDeEnquete.map(\.type) == ["POLL_OPENED"], "Enquete: só a abertura da nova vai para a turma")
+        // Encerrar a anterior pelo id: todos recebem o resultado dela e a nova continua aberta.
+        servidor.mensagensDeEnquete.removeAll()
+        vm.encerrarEnquete(id: idAnterior)
         let tipos = servidor.mensagensDeEnquete.map(\.type)
-        assertTest(tipos.last == "POLL_OPENED" && tipos.filter { $0 == "POLL_CLOSED" }.count == 5 && tipos.firstIndex(of: "POLL_CLOSED")! < tipos.lastIndex(of: "POLL_OPENED")!, "Enquete: a anterior é encerrada para todos antes de abrir a nova")
+        assertTest(tipos.filter { $0 == "POLL_CLOSED" }.count == 5 && vm.enquetes.abertas.count == 1 && vm.enquetes.abertas.first?.pergunta == "Outra?", "Enquete: encerrar uma entrega o resultado dela a todos e deixa a outra aberta")
         let fechadaDaAna = servidor.mensagensDeEnquete.first { $0.type == "POLL_CLOSED" && $0.clientId == "a1" }
         let fechadaDaBia = servidor.mensagensDeEnquete.first { $0.type == "POLL_CLOSED" && $0.clientId == "b1" }
         assertTest(fechadaDaAna?.payload["mine"] == nil && fechadaDaBia?.payload["mine"] == nil && fechadaDaBia?.payload["voters"] as? Int == 1, "Encerrada: todos recebem o mesmo resultado, sem voto individual")
@@ -318,11 +336,11 @@ func testesEnquete(
 
         let m = EnqueteManagerService()
         guard case .success(let r) = m.abrir(pergunta: "Qual?", opcoes: ["Swift", "JS"], multipla: false, anonima: true, id: "p1") else { return }
-        assertTest(objeto(r.aberta.snapshotParaConexao) == literal(connectedAberta), "Contrato: CONNECTED.poll aberto (state \"open\")")
-        assertTest(objeto(["type": "POLL_OPENED", "payload": r.aberta.payloadDeAbertura]) == literal(pollOpened), "Contrato: POLL_OPENED")
+        assertTest(objeto(r.snapshotParaConexao) == literal(connectedAberta), "Contrato: CONNECTED.poll aberto (state \"open\")")
+        assertTest(objeto(["type": "POLL_OPENED", "payload": r.payloadDeAbertura]) == literal(pollOpened), "Contrato: POLL_OPENED")
         _ = m.votar(pessoaId: "a", nome: "Ana", enqueteId: "p1", opcoes: ["o1"])
         assertTest(objeto(["type": "POLL_RESULT", "payload": m.atual!.payloadDeResultado]) == literal(pollResult), "Contrato: POLL_RESULT (sem `mine`)")
-        m.encerrar()
+        m.encerrarTodas()
         assertTest(objeto(["type": "POLL_CLOSED", "payload": m.atual!.payloadDeResultado]) == literal(pollClosed), "Contrato: POLL_CLOSED (sem `mine`)")
         assertTest(objeto(m.atual!.snapshotParaConexao) == literal(connectedEncerrada), "Contrato: CONNECTED.poll encerrado (state \"closed\", com totais)")
         assertTest(m.atual!.anonima && m.atual!.nomes.isEmpty, "Privacidade: enquete anônima nem guarda o nome de quem votou")
@@ -351,8 +369,8 @@ func testesEnquete(
         ledger.connected(clientId: "c2", ip: "10.0.0.2"); ledger.identified(clientId: "c2", name: "Xis")
         let ana = ledger.pessoaId(clientId: "c1") ?? "", xis = ledger.pessoaId(clientId: "c2") ?? ""
         guard case .success(let r) = m.abrir(pergunta: "Q", opcoes: ops, multipla: false, anonima: false) else { return }
-        _ = m.votar(pessoaId: ana, nome: "Ana", enqueteId: r.aberta.id, opcoes: ["o0"])
-        _ = m.votar(pessoaId: xis, nome: "Xis", enqueteId: r.aberta.id, opcoes: ["o1"])
+        _ = m.votar(pessoaId: ana, nome: "Ana", enqueteId: r.id, opcoes: ["o0"])
+        _ = m.votar(pessoaId: xis, nome: "Xis", enqueteId: r.id, opcoes: ["o1"])
         assertTest(m.atual?.votantes == 2 && ledger.idAtual(xis) == xis, "Fusão: sem fusão, dois votantes")
         ledger.disconnected(clientId: "c1")
         ledger.identified(clientId: "c2", name: "Ana")   // Xis passa a ser a Ana que tinha saído: fundir
@@ -442,32 +460,42 @@ func testesEnquete(
         assertTest(vm.enquetes.atual?.votantes == 2 && vm.enquetes.atual?.totais["o2"] == 1, "Reconexão: reenviar o voto guardado não conta duas vezes")
     }
     do {
-        // Uma transmissão que começa encerra a enquete da sala de espera e limpa o retrato do CONNECTED.
+        // Uma transmissão que começa NÃO encerra a enquete da sala de espera: ela segue aberta, com os votos,
+        // e quem votou e saiu antes do começo continua sendo a mesma pessoa ao voltar (não vota duas vezes).
         let (vm, _, servidor) = montarVM(true, false)
         let pasta = preparar(vm)
         defer { try? FileManager.default.removeItem(at: pasta) }
         vm.abrirSala()
         entrar(vm, "a1", "10.0.0.1", "Ana")
+        entrar(vm, "b1", "10.0.0.2", "Bia")
         await esperar()
         _ = vm.abrirEnquete(pergunta: "Espera?", opcoes: ops, multipla: false, anonima: false)
         let id = vm.enquetes.atual?.id ?? ""
         vm.didReceivePollVote(clientId: "a1", pollId: id, options: ["o0"])
         await esperar()
+        vm.didClientDisconnect(clientId: "a1")   // Ana vota e sai da sala antes do começo
+        await esperar()
         servidor.mensagensDeEnquete.removeAll()
         vm.startStream()
         await esperar()
-        assertTest(!vm.enquetes.temEnqueteAberta && servidor.mensagensDeEnquete.contains { $0.type == "POLL_CLOSED" && $0.clientId == "a1" },
-                   "Começo: a enquete aberta na sala de espera é encerrada e os participantes recebem POLL_CLOSED")
-        assertTest(vm.recadoDaEnquete == "A enquete foi encerrada porque a transmissão começou", "Começo: o painel explica o encerramento")
-        assertTest(servidor.retratoDaEnquete == nil, "Começo: o CONNECTED de quem entrar não traz o resultado da aula anterior")
-        assertTest(vm.enquetes.historico.count == 1 && vm.enquetes.atual?.votantes == 1, "Começo: a encerrada segue no histórico (CSV) e no painel")
-        vm.didReceivePollVote(clientId: "a1", pollId: id, options: ["o1"])
+        assertTest(vm.enquetes.temEnqueteAberta && !servidor.mensagensDeEnquete.contains { $0.type == "POLL_CLOSED" },
+                   "Começo: a enquete aberta na sala de espera continua aberta e ninguém recebe POLL_CLOSED")
+        assertTest(vm.recadoDaEnquete == nil, "Começo: o painel não fala em encerramento")
+        assertTest(servidor.retratoDaEnquete?["state"] as? String == "open", "Começo: o retrato aberto continua no CONNECTED")
+        let turma = vm.enquetes.atual.map { $0.turma(entre: vm.ledger.todos()) }
+        assertTest(turma?.votaram == 1 && turma?.naoVotaram.compactMap(\.nome) == ["Bia"],
+                   "Começo: quem votou e saiu continua contado, e Bia segue entre os que não votaram")
+        entrar(vm, "a2", "10.0.0.1", "Ana")      // Ana volta já com a transmissão no ar
         await esperar()
-        assertTest(vm.enquetes.atual?.votos.values.first == ["o0"], "Começo: depois do começo ninguém altera o voto")
+        vm.didReceivePollVote(clientId: "a2", pollId: id, options: ["o1"])
+        await esperar()
+        assertTest(vm.enquetes.atual?.votantes == 1 && vm.enquetes.atual?.votos.values.first == ["o1"],
+                   "Começo: Ana, ao voltar, é a mesma pessoa e o voto dela só troca (não conta duas vezes)")
         vm.stopStream()
         await esperar()
+        assertTest(!vm.enquetes.temEnqueteAberta, "Fim: parar a transmissão encerra a enquete")
         let csv = ((try? FileManager.default.contentsOfDirectory(at: vm.pastaDasEnquetes, includingPropertiesForKeys: nil)) ?? []).first.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        assertTest(csv.contains("Espera?;Escolha única;Não;Swift;1;100%;Ana"), "Começo: a enquete da espera entra no CSV da transmissão")
+        assertTest(csv.contains("Espera?;Escolha única;Não;Swift;0;0%") && csv.contains("Espera?;Escolha única;Não;JS;1;100%;Ana"), "Fim: a enquete da espera entra no CSV da transmissão com o voto atual")
 
         // Resultado encerrado antes da transmissão também sai do retrato.
         let (vm2, _, servidor2) = montarVM(true, false)

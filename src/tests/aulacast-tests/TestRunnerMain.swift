@@ -2017,6 +2017,36 @@ struct AulaCastTestRunner {
         assertTest(vmEndereco.serverURLString == "http://192.168.1.10:8080",
                    "O link copiado continua completo, para ser clicável quando colado")
 
+        // Na porta 80 o endereço dispensa o ":porta".
+        let servidor80 = FakeServer()
+        servidor80.port = 80
+        let vm80 = MainViewModel(
+            captureService: FakeCaptureService(), encoderService: FakeEncoder(),
+            serverService: servidor80, advertiserService: FakeAdvertiser(), systemActivity: FakeSystemActivity()
+        )
+        assertTest(vm80.displayAddress == "192.168.1.10" && vm80.serverURLString == "http://192.168.1.10", "Porta 80: o endereço não leva o :porta")
+
+        // Porta preferida ocupada: o servidor cai para a reserva; livre, usa a preferida.
+        let primeiro = NetworkListenerService(port: 8471, webAssetsPath: FileManager.default.temporaryDirectory)
+        try? primeiro.start()
+        try? await Task.sleep(nanoseconds: 400_000_000)   // o listener abre de forma assíncrona
+        let reserva = NetworkListenerService(port: 8471, fallbackPort: 8472, webAssetsPath: FileManager.default.temporaryDirectory)
+        var recusas = 0
+        for _ in 0..<(NetworkListenerService.falhasAteAReserva - 1) {
+            do { try reserva.start() } catch ErroDeServidor.portaPreferidaOcupada { recusas += 1 } catch {}
+        }
+        assertTest(recusas == NetworkListenerService.falhasAteAReserva - 1 && !reserva.isRunning && reserva.port == 8471,
+                   "Porta ocupada: as primeiras tentativas falham (a sala tenta de novo) em vez de cair na reserva")
+        try? reserva.start()
+        assertTest(reserva.port == 8472 && reserva.isRunning, "Porta ocupada por vários ciclos: só então cai para a reserva (8472)")
+        reserva.stop()
+        primeiro.stop()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let livre = NetworkListenerService(port: 8471, fallbackPort: 8472, webAssetsPath: FileManager.default.temporaryDirectory)
+        try? livre.start()
+        assertTest(livre.port == 8471, "Porta livre: o servidor usa a preferida")
+        livre.stop()
+
         // Duas transmissões na mesma rede: o painel só mostra o nome que o mDNS confirmou.
         let nomeFalso = FakeHostname()
         let servidorNome = FakeServer()
@@ -3634,6 +3664,9 @@ struct AulaCastTestRunner {
         await testesSalaDeEspera(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
         await testesOcultacaoDoApp(assertTest)
         await testesEnquete(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
+        await testesEnquetesRealizadas(assertTest)
+        await testesJogo(assertTest)
+        await testesRecebimento(assertTest)
         await testesListaPorPessoa(assertTest)
         await testesPermissaoDeTela(assertTest, { montarVM(permissao: $0, capturaFalha: $1) })
 
