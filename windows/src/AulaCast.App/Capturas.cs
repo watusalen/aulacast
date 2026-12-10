@@ -16,12 +16,11 @@ internal static class Capturas
         var log = Path.Combine(pasta, "capturas.log");
         try
         {
-            var janela = new MainWindow();
-            janela.AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 800));
+            var janela = new JanelaPrincipal(null, null);
             janela.Activate();
             await Task.Delay(1500);
-            await SalvarAsync(janela.Conteudo, Path.Combine(pasta, "MainWindow.png"));
-            File.AppendAllText(log, "ok MainWindow\n");
+            await SalvarAsync(janela.Conteudo, Path.Combine(pasta, "componentes.png"));
+            File.AppendAllText(log, "ok componentes\n");
             janela.Close();
         }
         catch (Exception e)

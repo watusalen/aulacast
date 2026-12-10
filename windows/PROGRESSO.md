@@ -9,7 +9,13 @@ CLAUDE_CODE_REMOTE=true bash windows/scripts/preparar-nuvem.sh   # instala o .NE
 export PATH=$HOME/.dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1
 cd windows && dotnet test tests/AulaCast.Core.Tests
 ```
-O app WinUI (`windows/src/AulaCast.App`) só compila no Windows: conferir pelo CI (`.github/workflows/windows.yml`).
+O app WinUI (`windows/src/AulaCast.App`) não tem `.xaml` (telas em código, decisão 19), então o C# dele também compila no
+Linux (o pacote e o PRI só no Windows, pelo CI):
+```bash
+pip install fonttools && python3 windows/scripts/gerar-fontes.py src/web-assets/fonts windows/src/AulaCast.App/obj/fontes
+cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:WindowsPackageType=None \
+  -p:AppxGeneratePriEnabled=false -p:WindowsAppSDKSelfContained=false
+```
 
 ## Fases
 | Fase | Estado |
@@ -113,6 +119,14 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
     a vigia avisa "sumiu" e "disponível de novo", como no Mac.
 17. Wi-Fi para as métricas: lido de `netsh wlan show interfaces` (chaves em inglês e português). O Windows não informa o
     ruído, então `ruido` é 0; sem `Rssi`, ele vem do sinal em % (`% / 2 - 100`).
+
+18. Firewall: o MSIX declara regras de entrada (TCP 80 e 8080, UDP 5353) para todos os perfis de rede; o Wi-Fi de uma sala
+    costuma ser "público" no Windows. O exe solto (sem pacote) recebe a pergunta normal do Firewall na primeira vez.
+19. Telas em C#, sem arquivos `.xaml`: o compilador de XAML só roda no Windows, e assim tudo compila no Linux. O `App`
+    liga à mão o provedor de metadados dos controles (`IXamlMetadataProvider`), e o `Main` é o nosso (`Programa.cs`).
+20. Fontes: o XAML não escolhe eixos de fonte variável, e o Mac usa peso, tamanho óptico e preenchimento (ícone cheio no
+    estado ativo). O build gera instâncias estáticas das fontes de `src/web-assets/fonts` (`windows/scripts/gerar-fontes.py`,
+    fontTools) em `obj/fontes`: texto 400/500/600 e ícones vazados e cheios. Nada é copiado para o repositório.
 
 ## Bloqueios
 Nenhum por enquanto.
