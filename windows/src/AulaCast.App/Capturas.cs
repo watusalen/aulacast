@@ -110,6 +110,36 @@ internal static class Capturas
                 vm.AvisoDaChamada = new AvisoDaChamada("Lista dos participantes salva", Path.Combine(PastasDoApp.Chamadas, "exemplo.csv"));
                 return Task.CompletedTask;
             });
+            string? enquete = null;
+            await Cena("17-enquete-aberta", true, Aba.Enquete, (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                enquete = Demo.Enquetes(vm);
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                return Task.CompletedTask;
+            }, aba => aba == Aba.Enquete && atual != null ? new PainelEnquetes(atual, abrirDetalhe: atual.Vm.Enquetes.Atual?.Id) : null);
+            await Cena("18-enquetes", true, Aba.Enquete, (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                Demo.Enquetes(vm);
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                return Task.CompletedTask;
+            });
+            await Cena("19-nova-enquete", true, Aba.Enquete, (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                vm.RascunhoDaEnquete.Pergunta = "Qual linguagem vamos ver primeiro?";
+                vm.RascunhoDaEnquete.Campos[0].Texto = "Python";
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                return Task.CompletedTask;
+            }, aba => aba == Aba.Enquete && atual != null ? new PainelEnquetes(atual, criando: true) : null);
+            await Cena("20-vinte-e-um", true, Aba.Jogo, async (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                Demo.Jogo(vm);
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                await Task.Delay(2500);
+            });
             await Avulsa("08-qualidade", ctx => Interface.Qualidade.Montar(ctx));
             await Avulsa("09-sobre", _ => Sobre.Conteudo());
             janela.Close();

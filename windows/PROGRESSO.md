@@ -25,7 +25,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | 2. Núcleo | Pronto: modelos, gerenciadores e a orquestração (`MainViewModel` em `Orquestracao/`, com contratos para captura, codificadores, mDNS, atividade e permissão) |
 | 3. Servidor | Pronto no núcleo: HTTP/WebSocket sobre sockets, página, vídeo MJPEG e fMP4, arquivos nos dois sentidos, métricas da sessão; testes de ponta a ponta com `ClientWebSocket` e `HttpClient` |
 | 4. Vídeo e rede no Windows | Pronta em `AulaCast.Plataforma` (captura, H.264 do Media Foundation, JPEG, miniaturas, sono, Wi-Fi) e no núcleo (mDNS, codificador H.264, imagem). Provada no CI pela sonda (`windows/tools/AulaCast.Sonda`): captura real do monitor, MP4 e JPEG salvos como artefato `sonda` |
-| 5. App (telas, MSIX) | Em andamento: janela principal (palco, barra, painel), Escolher tela, Chat, Ferramentas, Participantes, perfil, Arquivos (meus e recebidos), Configurações, aviso (snackbar), Qualidade, Sobre e menu da janela prontos, com captura no CI (`--capturas`). Faltam Enquetes e Jogos |
+| 5. App (telas, MSIX) | Em andamento: janela principal (palco, barra, painel), Escolher tela, Chat, Ferramentas, Participantes, perfil, Arquivos (meus e recebidos), Configurações, aviso (snackbar), Qualidade, Sobre e menu da janela prontos, com captura no CI (`--capturas`). Enquetes (início, formulário, detalhe, quem votou) e Vinte-e-um prontos |
 
 ## Paridade com o Mac
 | Item | Núcleo | Windows | Observação |
@@ -38,9 +38,9 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | Lista de presença em CSV | Pronta (uma por transmissão, aviso em fila) | `Snackbar` (clique mostra no Explorador) | Captura 16 |
 | Chat, mensagem fixada, chat visível | Pronto | `PainelChat` | Captura 04 |
 | Mão levantada | Pronta | Na lista e no contador de Ferramentas | Captura 10 |
-| Enquete | Pronta (CSV ao parar) | | |
+| Enquete | Pronta (CSV ao parar) | `PainelEnquetes`; confirmação e "Quem votou" em `ContentDialog` com as cores do M3 | Capturas 17 a 19 |
 | Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | `PainelArquivos` (arrastar e soltar, seletor, Salvar em…) e `PainelConfiguracoes` | Capturas 13 a 15 |
-| 21 com painel do anfitrião | Pronto (espera e pausa) | | |
+| 21 com painel do anfitrião | Pronto (espera e pausa) | `PainelJogo` (mesas em carrossel, fila, ranking) | Captura 20 |
 | Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17 |
 | Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | | |
 | Menus enxutos | | Sem barra de menus: "Sobre o AulaCast" e "Mostrar pasta de dados no Explorador" no menu da janela (Alt+Espaço); Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I | Decisão 21 |
@@ -133,6 +133,8 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 22. Capturas do CI (`AulaCast.exe --capturas <pasta>`): o `MainViewModel` é o de verdade, com servidor e captura de exemplo
     (`Demo.cs`); cada cena é montada pelas mesmas entradas do servidor e desenhada em 1280×800. Não há capturas do Mac no
     repositório: a comparação é com o código SwiftUI (layout, textos, tokens).
+23. Diálogos: o `.alert` e a `.sheet` do Mac são nativos; no Windows viram `ContentDialog` com fundo, cantos e cores
+    do M3. As cartas do 21 usam a fonte do sistema (Segoe UI), como o Mac usa a dele (SF).
 
 ## Bloqueios
 Nenhum por enquanto.

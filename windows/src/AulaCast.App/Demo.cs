@@ -92,6 +92,33 @@ internal static class Demo
         Servidor.OnEnvioEmAndamento?.Invoke(new EnvioEmAndamento("E1", "Camila Duarte", "Relatório do grupo.docx", 4_200_000, 2_604_000, true));
     }
 
+    /// Uma enquete encerrada e outra aberta, com votos de quem está na sala.
+    public static string Enquetes(MainViewModel vm)
+    {
+        vm.AbrirEnquete("Qual tema revisamos na próxima transmissão?", new[] { "Funções", "Listas", "Dicionários" }, false, true);
+        var primeira = vm.Enquetes.Atual!;
+        Votar(vm, primeira, ("A1", 1), ("B2", 1), ("C3", 0), ("D4", 1));
+        vm.EncerrarEnquete(primeira.Id);
+        vm.AbrirEnquete("Qual linguagem vamos ver primeiro?", new[] { "Python", "JavaScript", "C#" }, false, false);
+        var aberta = vm.Enquetes.Atual!;
+        Votar(vm, aberta, ("A1", 0), ("B2", 0), ("C3", 2));
+        return aberta.Id;
+    }
+
+    private static void Votar(MainViewModel vm, Enquete e, params (string Cliente, int Opcao)[] votos)
+    {
+        foreach (var (cliente, opcao) in votos) vm.DidReceivePollVote(cliente, e.Id, new[] { e.Opcoes[opcao].Id });
+    }
+
+    /// Jogo ligado na sala de espera, com uma mesa jogando e alguém na fila.
+    public static void Jogo(MainViewModel vm)
+    {
+        vm.Jogo.DefinirLugares(4);
+        vm.DefinirJogoHabilitado(true);
+        foreach (var (id, _, _) in Participantes) vm.DidReceiveGameMessage(id, "GAME_JOIN", null, null);
+        foreach (var (id, valor) in new[] { ("A1", 50), ("B2", 20), ("C3", 100), ("D4", 10) }) vm.DidReceiveGameMessage(id, "GAME_BET", valor, null);
+    }
+
     /// Um "slide" de exemplo para o palco e as miniaturas.
     public static ImagemBGRA Slide(int largura = 1280, int altura = 800, uint cor = 0x0B57D0)
     {

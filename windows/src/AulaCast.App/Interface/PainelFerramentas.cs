@@ -1,4 +1,5 @@
 using AulaCast.Core;
+using AulaCast.Core.Jogo;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 

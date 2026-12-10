@@ -117,6 +117,8 @@ public sealed class JanelaPrincipal : Window
         Aba.Alunos => new PainelParticipantes(ctx),
         Aba.Arquivos => new PainelArquivos(ctx),
         Aba.Configuracoes => new PainelConfiguracoes(ctx),
+        Aba.Jogo => new PainelJogo(ctx),
+        Aba.Enquete => new PainelEnquetes(ctx) { VoltarAFerramentas = () => ctx.IrPara(Aba.Ferramentas), Fechar = () => ctx.FecharPainel() },
         _ => new PainelEmBreve(aba),
     };
 }

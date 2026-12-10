@@ -29,6 +29,7 @@ public sealed class Contexto
     public Preferencias Preferencias { get; init; } = new();
     /// Abre uma área do painel lateral (o painel principal liga ao montar).
     public Action<Aba> IrPara { get; set; } = _ => { };
+    public Action FecharPainel { get; set; } = () => { };
     /// Hora atual (o CI fixa uma, para a captura sair igual).
     public Func<DateTime> Agora { get; init; } = () => DateTime.Now;
     /// Modo das capturas do CI: sem laços de atualização nem animações.

@@ -43,6 +43,7 @@ public sealed class PainelPrincipal : Grid
         this.ctx = ctx;
         abaDoPainel = AbaExt.DeChave(ctx.Preferencias.AbaDoPainel);
         ctx.IrPara = IrPara;
+        ctx.FecharPainel = FecharPainel;
         Background = M3.SurfaceContainerLow;
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(88) });

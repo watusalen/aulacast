@@ -78,6 +78,7 @@ public sealed class JogoManagerService : Observavel
 
     public int? Saldo(string pessoaId) => carteiras.TryGetValue(pessoaId, out var c) ? c.Saldo : null;
     public int TamanhoDaFila => fila.Count;
+    public IReadOnlyList<(string PessoaId, string Nome)> Fila => fila;
 
     public void DefinirHabilitado(bool ligado)
     {
