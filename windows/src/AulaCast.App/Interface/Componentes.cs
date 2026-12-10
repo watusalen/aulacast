@@ -255,13 +255,53 @@ public static class Ui
     }
 }
 
+/// As molas do Mac (`M3.Mola`) em durações do WinUI. As telas são remontadas a cada mudança de estado,
+/// então o que muda de estado (selecionado, ligado, contador) lembra o estado anterior pela chave e
+/// anima a partir dele quando nasce de novo. Com "Efeitos de animação" desligado no Windows (o
+/// "reduzir movimento" do Mac), nada anima.
+public static class Animacao
+{
+    // Uma mola com amortecimento 0,9 leva ~1,6× a "resposta" para assentar: 0,17 → 280 ms, 0,24 → 400 ms.
+    public static readonly TimeSpan Rapida = TimeSpan.FromMilliseconds(280);
+    public static readonly TimeSpan Padrao = TimeSpan.FromMilliseconds(400);
+    public static readonly TimeSpan Efeito = TimeSpan.FromMilliseconds(380);
+
+    private static readonly Dictionary<string, int> anteriores = new();
+    private static readonly Windows.UI.ViewManagement.UISettings ajustes = new();
+
+    public static bool Ligada { get { try { return ajustes.AnimationsEnabled; } catch { return true; } } }
+
+    /// Guarda o estado de `chave` e devolve o anterior (null na primeira vez).
+    public static int? Trocar(string? chave, int atual)
+    {
+        if (chave == null) return null;
+        int? antes = anteriores.TryGetValue(chave, out var v) ? v : null;
+        anteriores[chave] = atual;
+        return antes;
+    }
+
+    /// Roda `acao` quando o elemento entra na tela (uma vez), já com o layout feito.
+    public static void AoEntrar(FrameworkElement e, Action acao)
+    {
+        void Carregou(object s, RoutedEventArgs a) { e.Loaded -= Carregou; e.DispatcherQueue.TryEnqueue(() => acao()); }
+        e.Loaded += Carregou;
+    }
+
+    /// Escala em torno do centro, com transição (o `ScaleTransform` não anima sozinho).
+    public static void PrepararEscala(UIElement e, TimeSpan duracao)
+    {
+        if (e is FrameworkElement f)
+            f.SizeChanged += (_, a) => f.CenterPoint = new System.Numerics.Vector3((float)a.NewSize.Width / 2, (float)a.NewSize.Height / 2, 0);
+        if (Ligada) e.ScaleTransition = new Vector3Transition { Duration = duracao };
+    }
+}
+
 /// Área clicável com a "camada de estado" do Material: véu de 8% no hover, 10% no clique, encolhe um
 /// pouco ao apertar. Responde a mouse, toque e teclado (Enter e Espaço) e aparece como botão para o
 /// leitor de tela.
 public class Clicavel : Grid
 {
     private readonly Border veu;
-    private readonly ScaleTransform escala = new();
     private bool sobre, apertado;
     private bool ativo = true;
     public Action? AoClicar { get; set; }
@@ -270,14 +310,15 @@ public class Clicavel : Grid
     public Clicavel(UIElement conteudo, Brush corDoConteudo, CornerRadius canto)
     {
         veu = new Border { CornerRadius = canto, Background = corDoConteudo, Opacity = 0, IsHitTestVisible = false };
+        // `M3CamadaDeEstado`: o véu entra e sai com a mola de efeito; o aperto encolhe com a rápida.
+        if (Animacao.Ligada) veu.OpacityTransition = new ScalarTransition { Duration = Animacao.Efeito };
         Children.Add(conteudo);
         Children.Add(veu);
         Background = M3.Transparente;
         CornerRadius = canto;
         IsTabStop = true;
         UseSystemFocusVisuals = true;
-        RenderTransform = escala;
-        RenderTransformOrigin = new Point(0.5, 0.5);
+        Animacao.PrepararEscala(this, Animacao.Rapida);
         AutomationProperties.SetAccessibilityView(this, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Control);
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.Hand);
         PointerEntered += (_, _) => { sobre = true; Atualizar(); };
@@ -317,9 +358,8 @@ public class Clicavel : Grid
     private void Atualizar()
     {
         veu.Opacity = !ativo ? 0 : apertado ? 0.10 : sobre ? 0.08 : 0;
-        var s = apertado && ativo ? EscalaAoApertar : 1;
-        escala.ScaleX = s;
-        escala.ScaleY = s;
+        var s = (float)(apertado && ativo ? EscalaAoApertar : 1);
+        Scale = new System.Numerics.Vector3(s, s, 1);
     }
 
     protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new PeerDeBotao(this);
@@ -348,7 +388,7 @@ public sealed class BotaoDeIcone : Grid
         bool selecionado = false, int? contador = null, bool contadorNeutro = false, bool contadorDeAtencao = false,
         bool iconePreenchido = false, string ajuda = "", bool ativo = true)
     {
-        var (fundo, frente) = selecionado ? (M3.Primary, M3.OnPrimary) : variante switch
+        (Brush Fundo, Brush Frente) Cores(bool sel) => sel ? (M3.Primary, M3.OnPrimary) : variante switch
         {
             VarianteDoIcone.Padrao => (M3.Transparente, M3.OnSurfaceVariant),
             VarianteDoIcone.Preenchido => (M3.Primary, M3.OnPrimary),
@@ -356,20 +396,41 @@ public sealed class BotaoDeIcone : Grid
             VarianteDoIcone.Atencao => (M3.WarningContainer, M3.OnWarningContainer),
             _ => (M3.SurfaceContainerHighest, M3.OnSurface),
         };
+        var (fundo, frente) = Cores(selecionado);
         var canto = new CornerRadius(selecionado ? tamanho * 0.3 : tamanho / 2);
         var forma = new Border
         {
             Width = tamanho, Height = tamanho, CornerRadius = canto, Background = fundo,
             Child = Ui.Icone(icone, tamanho * 0.46, selecionado || iconePreenchido, frente).Centro(),
         };
+        // Selecionar preenche o fundo (e tirar a seleção esvazia) com a mola padrão, como no Mac.
+        var chave = $"icone:{icone}|{variante}|{tamanho}";
+        if (Animacao.Trocar(chave, selecionado ? 1 : 0) is { } antes && (antes == 1) != selecionado && Animacao.Ligada)
+        {
+            forma.Background = Cores(!selecionado).Fundo;
+            Animacao.AoEntrar(forma, () =>
+            {
+                forma.BackgroundTransition = new BrushTransition { Duration = Animacao.Padrao };
+                forma.Background = fundo;
+            });
+        }
         var clicavel = new Clicavel(forma, frente, canto) { AoClicar = acao, EscalaAoApertar = 0.94, Ativo = ativo };
         Children.Add(clicavel);
+        var valorAntes = Animacao.Trocar("contador:" + chave, contador ?? 0);
         if (contador is > 0)
         {
             var selo = Ui.Contador(contador.Value, contadorNeutro, contadorDeAtencao);
             selo.HorizontalAlignment = HorizontalAlignment.Right;
             selo.VerticalAlignment = VerticalAlignment.Top;
             selo.Margin = new Thickness(0, -2, -4, 0);
+            // O selo surge crescendo do nada e, quando o número muda, dá um pulo (mola rápida).
+            if (valorAntes is { } v && v != contador && Animacao.Ligada)
+            {
+                var inicio = v == 0 ? 0.3f : 1.25f;
+                selo.Scale = new System.Numerics.Vector3(inicio, inicio, 1);
+                Animacao.PrepararEscala(selo, Animacao.Rapida);
+                Animacao.AoEntrar(selo, () => selo.Scale = System.Numerics.Vector3.One);
+            }
             Children.Add(selo);
         }
         clicavel.Ajuda(ajuda);
@@ -419,16 +480,17 @@ public sealed class Botao : Grid
 /// Interruptor do Material 3 (`M3Interruptor`), só desenho: quem responde ao toque é a linha.
 public sealed class Interruptor : Grid
 {
-    public Interruptor(bool ligado)
+    public Interruptor(bool ligado, string? chave = null)
     {
         Width = 52; Height = 32;
-        Children.Add(new Border
+        var trilho = new Border
         {
             CornerRadius = new CornerRadius(16),
             Background = ligado ? M3.Primary : M3.SurfaceContainerHighest,
             BorderBrush = ligado ? M3.Transparente : M3.Outline,
             BorderThickness = new Thickness(2),
-        });
+        };
+        Children.Add(trilho);
         var polegar = new Border
         {
             Width = ligado ? 24 : 16, Height = ligado ? 24 : 16, CornerRadius = new CornerRadius(12),
@@ -440,6 +502,26 @@ public sealed class Interruptor : Grid
         if (ligado) polegar.Child = Ui.Icone("check", 16, false, M3.Primary).Centro();
         Children.Add(polegar);
         IsHitTestVisible = false;
+
+        // Mudou desde a última vez: a bolinha sai de onde estava (centro em 14 desligada, 36 ligada, e
+        // 16 ou 24 de diâmetro) e desliza até o lugar novo; o trilho troca de cor junto (mola padrão).
+        if (Animacao.Trocar(chave == null ? null : "interruptor:" + chave, ligado ? 1 : 0) is { } antes && (antes == 1) != ligado && Animacao.Ligada)
+        {
+            var desloca = ligado ? -22f : 22f;
+            var tamanho = ligado ? 16f / 24f : 24f / 16f;
+            polegar.Translation = new System.Numerics.Vector3(desloca, 0, 0);
+            polegar.Scale = new System.Numerics.Vector3(tamanho, tamanho, 1);
+            trilho.Background = ligado ? M3.SurfaceContainerHighest : M3.Primary;
+            Animacao.PrepararEscala(polegar, Animacao.Padrao);
+            Animacao.AoEntrar(polegar, () =>
+            {
+                polegar.TranslationTransition = new Vector3Transition { Duration = Animacao.Padrao };
+                trilho.BackgroundTransition = new BrushTransition { Duration = Animacao.Padrao };
+                polegar.Translation = System.Numerics.Vector3.Zero;
+                polegar.Scale = System.Numerics.Vector3.One;
+                trilho.Background = ligado ? M3.Primary : M3.SurfaceContainerHighest;
+            });
+        }
     }
 }
 
@@ -458,7 +540,7 @@ public sealed class LinhaDeAlternancia : Grid
         textos.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(textos, 1);
         grade.Children.Add(textos);
-        var chave = new Interruptor(ligado) { VerticalAlignment = VerticalAlignment.Center };
+        var chave = new Interruptor(ligado, titulo) { VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(chave, 2);
         grade.Children.Add(chave);
         var clicavel = new Clicavel(grade, M3.OnSurface, new CornerRadius(M3.Canto.Grande)) { AoClicar = () => mudar(!ligado), EscalaAoApertar = 1 };

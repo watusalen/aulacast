@@ -145,6 +145,11 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
     que o app passou. Comparar por referência liberava a mesma amostra duas vezes, e o app caía uns 30 s depois de
     iniciar a transmissão (achado no primeiro teste num PC real). A comparação é pelo ponteiro nativo, e a sonda ganhou
     a resistência (900 quadros), que derrubava o processo antes da correção.
+26. Animações do M3 (as molas de `M3.Mola`): o véu de hover e clique e o encolher usam as transições do WinUI
+    (opacidade e escala). Como as telas são remontadas a cada mudança, botão selecionado, interruptor e contador
+    lembram o estado anterior pela chave (`Animacao.Trocar`) e animam a partir dele ao nascer de novo. As
+    durações seguem o tempo de assentar da mola (~1,6× a resposta). Com "Efeitos de animação" desligado no
+    Windows, nada anima.
 
 ## Bloqueios
 Nenhum item da paridade ficou impossível no Windows. O que não dá para provar no CI (sem rede Wi-Fi, sem segundo monitor,
