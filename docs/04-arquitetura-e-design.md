@@ -89,7 +89,7 @@ Enviada pelo servidor assim que o aluno conecta. Carrega o estado atual do chat 
 transmissão: sem isso, quem entra (ou reconecta) no meio da aula veria o campo de mensagem
 liberado com o chat desligado, ou o último quadro congelado como se a aula estivesse ao vivo
 quando ela está pausada ou encerrada. `stream` é `live`, `paused` ou `ended` (este com
-`reason`). `chatVisibleToClass` diz se a conversa entre alunos está aberta (seção 3.12). `files` é a lista de arquivos compartilhados (seção 3.4). `pinned` só vem quando há mensagem fixada (seção 3.11). `stream` também pode ser `idle` (sala de espera, seção 3.7). O `CONNECTED` traz ainda `upload` (seção 3.16), `poll` e `polls` (seção 3.14), `metricas` e, só em build de depuração, `debugConsole` (seção 3.13).
+`reason`). `chatVisibleToClass` diz se a conversa entre participantes está aberta (seção 3.12). `files` é a lista de arquivos compartilhados (seção 3.4). `pinned` só vem quando há mensagem fixada (seção 3.11). `stream` também pode ser `idle` (sala de espera, seção 3.7). O `CONNECTED` traz ainda `upload` (seção 3.16), `poll` e `polls` (seção 3.14), `metricas` e, só em build de depuração, `debugConsole` (seção 3.13).
 ```json
 {
   "type": "CONNECTED",
@@ -212,7 +212,7 @@ no campo `stream` do `CONNECTED` de quem chega depois (seção 3.1).
 | :--- | :--- | :--- |
 | `STREAM_STARTED` | O anfitrião inicia a transmissão (também quando recomeça depois de a captura cair) | `live` |
 | `STREAM_PAUSED` | O anfitrião congela a imagem, ou a janela transmitida some | `paused` |
-| `STREAM_RESUMED` | O anfitrião retoma a imagem | `live` |
+| `STREAM_RESUMED` | O anfitrião retoma a imagem, ou a janela transmitida volta | `live` |
 | `STREAM_ENDED` | O anfitrião para a transmissão, ou a captura cai sozinha | `ended` (com `reason`) |
 
 Antes da primeira transmissão, e de novo quando o servidor é reiniciado (`reset()`), o estado
@@ -525,7 +525,8 @@ Regras do servidor. O pedido é **ignorado, sem resposta**, quando:
 - passou do limite de 30 mensagens a cada 10 s da conexão (o mesmo contador do `GAME_*`, seção
   3.15);
 - `name` falta, está vazio ou tem mais de 512 caracteres;
-- `size` falta, não é número ou é negativo.
+- `size` falta, não é número ou é negativo (número com casas decimais é truncado; ver a seção
+  3.19).
 
 Sem resposta, a página desiste depois de 10 s ("O anfitrião não respondeu. Tente de novo").
 Passando dessas conferências, o servidor sempre responde com `UPLOAD_READY` ou `UPLOAD_REJECTED`,
@@ -662,7 +663,7 @@ Regras do servidor (`StudentMetricsBook.validarEvento` e `registrarEvento`):
 
 #### 3.18. Vídeo (`GET /stream.mp4` e `GET /stream`)
 Rotas HTTP comuns, na mesma porta do WebSocket. Nenhuma exige `IDENTIFY`. O servidor escolhe a
-rota pela linha de requisição: método exatamente `GET` e caminho exato, sem a query string
+rota pela linha de requisição: método `GET` (comparado em maiúsculas: `get` também vale) e caminho exato, sem a query string
 (`GET /stream?t=1` também vale; `HEAD /stream` ou `/stream/` caem no servidor de arquivos
 estáticos). As duas respondem `200 OK` com `Cache-Control: no-cache, no-store, must-revalidate`,
 `Pragma: no-cache` e `Connection: close`, e seguem abertas, mandando vídeo, até o navegador
@@ -734,6 +735,9 @@ pretendido. O port de Windows segue o Mac até alguém decidir; cada item mudado
     chega ao anfitrião assinada com o nome provisório da conexão (`Aluno-` mais os 4 últimos
     caracteres do IP, `fallbackName`). `PRESENCE` também é aceito antes do `IDENTIFY`. A página só
     libera o chat depois da entrada, mas um cliente adulterado não precisa. É a intenção?
+14. **`size` aceita qualquer número.** O `UPLOAD_REQUEST` lê `size` como número e o converte para
+    inteiro: `2.7` vira 2 e `true` passa como 1. O port deve aceitar só inteiros, ou converter
+    como o Mac?
 
 **Regra para o port:** todo limite em "caracteres" do Swift (`String.count`) conta grafemas (o
 que a pessoa vê como uma letra), não unidades UTF-16 nem bytes: nome de 2 a 40, chat até 1000,
