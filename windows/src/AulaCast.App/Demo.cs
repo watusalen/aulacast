@@ -10,12 +10,16 @@ namespace AulaCast.App;
 /// usaria (os observadores do view model), como nos testes.
 internal static class Demo
 {
+    /// O servidor da última cena montada (para simular downloads e envios).
+    public static ServidorDeExemplo Servidor { get; private set; } = new();
+
     public static readonly DateTime Base = new(2026, 3, 9, 14, 0, 0, DateTimeKind.Local);
 
     public static (MainViewModel Vm, CapturaDeExemplo Captura) Servicos()
     {
         var captura = new CapturaDeExemplo();
-        var vm = new MainViewModel(captura, new CodificadorDeExemplo(), new ServidorDeExemplo(),
+        Servidor = new ServidorDeExemplo();
+        var vm = new MainViewModel(captura, new CodificadorDeExemplo(), Servidor,
             systemActivity: new AtividadeDeExemplo(), hostnameService: new NomeDeExemplo());
         return (vm, captura);
     }
@@ -59,6 +63,33 @@ internal static class Demo
         vm.DidReceiveChatMessage(new ChatMessage("Bruno Carvalho", "O link do material vai ficar disponível depois?") { Timestamp = Base.AddMinutes(5) });
         vm.SendProfMessage("Sim, vou deixar em Arquivos no fim da transmissão");
         vm.DidReceiveChatMessage(new ChatMessage("Camila Duarte", "Pode aumentar um pouco a letra do slide?") { Timestamp = Base.AddMinutes(9) });
+    }
+
+    /// Arquivos de exemplo de verdade (numa pasta temporária), compartilhados e com downloads.
+    public static void Arquivos(MainViewModel vm)
+    {
+        var pasta = Path.Combine(Path.GetTempPath(), "AulaCastCapturas");
+        Directory.CreateDirectory(pasta);
+        var arquivos = new (string Nome, int Tamanho)[] { ("Apresentação de Introdução.pdf", 2_480_000), ("Lista de exercícios 3.docx", 86_000), ("Dados da pesquisa.xlsx", 412_000) };
+        var caminhos = new List<string>();
+        foreach (var (nome, tamanho) in arquivos)
+        {
+            var c = Path.Combine(pasta, nome);
+            File.WriteAllBytes(c, new byte[tamanho]);
+            caminhos.Add(c);
+        }
+        vm.ShareFiles(caminhos);
+        var primeiro = vm.SharedFiles.FirstOrDefault(f => f.Name.EndsWith(".pdf"));
+        if (primeiro != null) Servidor.OnFileDownloadUpdate?.Invoke(new FileDownloadStats(primeiro.Id, 0, 3));
+    }
+
+    public static void Recebidos()
+    {
+        var pasta = Path.Combine(Path.GetTempPath(), "AulaCastCapturas");
+        Directory.CreateDirectory(pasta);
+        Servidor.OnArquivoRecebido?.Invoke(new ArquivoRecebido("Trabalho final - Ana.pdf", "Ana Beatriz", Path.Combine(pasta, "a.pdf"), 1_830_000) { RecebidoEm = Base.AddMinutes(14) });
+        Servidor.OnArquivoRecebido?.Invoke(new ArquivoRecebido("foto do quadro.jpg", "Diego Ferreira", Path.Combine(pasta, "b.jpg"), 642_000) { RecebidoEm = Base.AddMinutes(17) });
+        Servidor.OnEnvioEmAndamento?.Invoke(new EnvioEmAndamento("E1", "Camila Duarte", "Relatório do grupo.docx", 4_200_000, 2_604_000, true));
     }
 
     /// Um "slide" de exemplo para o palco e as miniaturas.

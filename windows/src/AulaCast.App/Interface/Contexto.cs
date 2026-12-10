@@ -23,8 +23,12 @@ public sealed class Contexto
     public Action<string> AbrirArquivo { get; init; } = _ => { };
     public Func<Task<IReadOnlyList<string>>> EscolherArquivos { get; init; } = () => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
     public Func<Task<string?>> EscolherPasta { get; init; } = () => Task.FromResult<string?>(null);
+    /// "Salvar como": o caminho escolhido para um arquivo com o nome sugerido.
+    public Func<string, Task<string?>> SalvarComo { get; init; } = _ => Task.FromResult<string?>(null);
     public Action<string> Copiar { get; init; } = _ => { };
     public Preferencias Preferencias { get; init; } = new();
+    /// Abre uma área do painel lateral (o painel principal liga ao montar).
+    public Action<Aba> IrPara { get; set; } = _ => { };
     /// Hora atual (o CI fixa uma, para a captura sair igual).
     public Func<DateTime> Agora { get; init; } = () => DateTime.Now;
     /// Modo das capturas do CI: sem laços de atualização nem animações.

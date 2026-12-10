@@ -29,6 +29,7 @@ public sealed class JanelaPrincipal : Window
         M3.Escuro = Application.Current.RequestedTheme == ApplicationTheme.Dark;
         raiz.Background = M3.SurfaceContainerLow;
         Content = raiz;
+        Montar();
         // Tema do sistema trocado com o app aberto: as cores são lidas de novo e a tela é refeita.
         raiz.ActualThemeChanged += (_, _) =>
         {
@@ -112,6 +113,10 @@ public sealed class JanelaPrincipal : Window
     {
         Aba.Apresentar => new PainelApresentar(ctx),
         Aba.Chat => new PainelChat(ctx),
+        Aba.Ferramentas => new PainelFerramentas(ctx),
+        Aba.Alunos => new PainelParticipantes(ctx),
+        Aba.Arquivos => new PainelArquivos(ctx),
+        Aba.Configuracoes => new PainelConfiguracoes(ctx),
         _ => new PainelEmBreve(aba),
     };
 }
@@ -148,6 +153,14 @@ public static class Contextos
             WinRT.Interop.InitializeWithWindow.Initialize(seletor, Janelas.Hwnd(janela));
             seletor.FileTypeFilter.Add("*");
             return (await seletor.PickSingleFolderAsync())?.Path;
+        },
+        SalvarComo = async nome =>
+        {
+            var seletor = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(nome) };
+            WinRT.Interop.InitializeWithWindow.Initialize(seletor, Janelas.Hwnd(janela));
+            var ext = Path.GetExtension(nome);
+            seletor.FileTypeChoices.Add(string.IsNullOrEmpty(ext) ? "Arquivo" : ext.TrimStart('.').ToUpperInvariant(), new List<string> { string.IsNullOrEmpty(ext) ? "." : ext });
+            return (await seletor.PickSaveFileAsync())?.Path;
         },
         Preferencias = Preferencias.Carregar(),
     };

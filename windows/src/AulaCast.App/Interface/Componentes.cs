@@ -215,6 +215,22 @@ public static class Ui
         };
     }
 
+    /// Número numa cápsula (aviso dos cartões e das listas): 12 pt, peso 500, mínimo 20×20.
+    public static FrameworkElement Pilula(string texto, Brush fundo, Brush frente) => new Border
+    {
+        Background = fundo,
+        CornerRadius = new CornerRadius(10),
+        MinWidth = 20,
+        MinHeight = 20,
+        Padding = new Thickness(4, 0, 4, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock
+        {
+            Text = texto, FontFamily = M3.FonteDeTexto(500), FontSize = 12, Foreground = frente,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        },
+    };
+
     /// Cartão ou painel de cantos grandes (`m3Superficie`).
     public static Border Superficie(UIElement conteudo, Brush? cor = null, double canto = M3.Canto.ExtraGrande, Thickness? preenchimento = null) => new()
     {
@@ -454,6 +470,7 @@ public static class Layout
         return e;
     }
 
+    public static T Topo<T>(this T e) where T : FrameworkElement { e.VerticalAlignment = VerticalAlignment.Top; return e; }
     public static T Coluna<T>(this T e, int coluna) where T : FrameworkElement { Grid.SetColumn(e, coluna); return e; }
     public static T NaLinha<T>(this T e, int linha) where T : FrameworkElement { Grid.SetRow(e, linha); return e; }
 

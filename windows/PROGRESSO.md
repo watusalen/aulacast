@@ -25,7 +25,7 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | 2. Núcleo | Pronto: modelos, gerenciadores e a orquestração (`MainViewModel` em `Orquestracao/`, com contratos para captura, codificadores, mDNS, atividade e permissão) |
 | 3. Servidor | Pronto no núcleo: HTTP/WebSocket sobre sockets, página, vídeo MJPEG e fMP4, arquivos nos dois sentidos, métricas da sessão; testes de ponta a ponta com `ClientWebSocket` e `HttpClient` |
 | 4. Vídeo e rede no Windows | Pronta em `AulaCast.Plataforma` (captura, H.264 do Media Foundation, JPEG, miniaturas, sono, Wi-Fi) e no núcleo (mDNS, codificador H.264, imagem). Provada no CI pela sonda (`windows/tools/AulaCast.Sonda`): captura real do monitor, MP4 e JPEG salvos como artefato `sonda` |
-| 5. App (telas, MSIX) | Esqueleto no CI: compila, abre, salva captura e gera MSIX sem assinatura |
+| 5. App (telas, MSIX) | Em andamento: janela principal (palco, barra, painel), Escolher tela, Chat, Ferramentas, Participantes, perfil, Arquivos (meus e recebidos), Configurações, aviso (snackbar), Qualidade, Sobre e menu da janela prontos, com captura no CI (`--capturas`). Faltam Enquetes e Jogos |
 
 ## Paridade com o Mac
 | Item | Núcleo | Windows | Observação |
@@ -33,17 +33,17 @@ cd windows/src/AulaCast.App && dotnet build -p:Platform=x64 -p:RuntimeIdentifier
 | Transmissão: monitor ou janela, troca ao vivo | Contratos e regiões | `CapturaDeTelaService` (Windows.Graphics.Capture), vigia de 700 ms, janela fechada | Sonda: 5 quadros reais no CI |
 | Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) e regiões a tapar | Parte visível vira preto; o AulaCast sai pela afinidade de exibição | Decisões 12 e 14 |
 | Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | Tamanho de saída e fps na captura; taxa ao vivo no Media Foundation | |
-| Sala de espera | Pronta (abre ao abrir o app, reabre sozinha) | | |
-| Participantes com perfil | Pronto (lista por pessoa, perfil por nome) | | |
-| Lista de presença em CSV | Pronta (uma por transmissão, aviso em fila) | | |
-| Chat, mensagem fixada, chat visível | Pronto | | |
-| Mão levantada | Pronta | | |
+| Sala de espera | Pronta (abre ao abrir o app, reabre sozinha) | O app abre a sala ao iniciar; chip "Sala aberta" e endereço na barra | Captura 01 |
+| Participantes com perfil | Pronto (lista por pessoa, perfil por nome) | `PainelParticipantes` e `PerfilDoParticipante` (onda, linha do tempo dos nomes) | Capturas 10 e 11 |
+| Lista de presença em CSV | Pronta (uma por transmissão, aviso em fila) | `Snackbar` (clique mostra no Explorador) | Captura 16 |
+| Chat, mensagem fixada, chat visível | Pronto | `PainelChat` | Captura 04 |
+| Mão levantada | Pronta | Na lista e no contador de Ferramentas | Captura 10 |
 | Enquete | Pronta (CSV ao parar) | | |
-| Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | | |
+| Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | `PainelArquivos` (arrastar e soltar, seletor, Salvar em…) e `PainelConfiguracoes` | Capturas 13 a 15 |
 | 21 com painel do anfitrião | Pronto (espera e pausa) | | |
 | Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | Modelo do PC (BIOS) e Wi-Fi (`netsh`) | Decisão 17 |
 | Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | | |
-| Menus enxutos | | | |
+| Menus enxutos | | Sem barra de menus: "Sobre o AulaCast" e "Mostrar pasta de dados no Explorador" no menu da janela (Alt+Espaço); Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I | Decisão 21 |
 
 ## Testes do Swift portados
 Seções de `src/tests/aulacast-tests` e quantas verificações já têm equivalente em C#.
@@ -111,7 +111,7 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
     (`Imagem.Encaixar`), como o ScreenCaptureKit faz; o codificador não troca de tamanho no meio da sessão.
 14. O próprio AulaCast sai da captura por `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, que exige Windows 10 2004
     ou mais novo; no 1903 a 1909 a janela do AulaCast aparece na captura do monitor. Quando a fonte é a janela do próprio
-    AulaCast, a afinidade é tirada (senão a turma veria preto).
+    AulaCast, a afinidade é tirada (senão os participantes veriam preto).
 15. H.264: só MFT síncrono (o de software da Microsoft); os de hardware são assíncronos e ficam de fora. A lógica (2 quadros
     em voo, quadro-chave para quem entra com reenvio do último quadro em 60 ms, tempo crescente, fps ao vivo) está no núcleo
     (`CodificadorH264`), testada com um motor falso; o motor do Windows é `MotorMediaFoundation`.
@@ -127,6 +127,12 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 20. Fontes: o XAML não escolhe eixos de fonte variável, e o Mac usa peso, tamanho óptico e preenchimento (ícone cheio no
     estado ativo). O build gera instâncias estáticas das fontes de `src/web-assets/fonts` (`windows/scripts/gerar-fontes.py`,
     fontTools) em `obj/fontes`: texto 400/500/600 e ícones vazados e cheios. Nada é copiado para o repositório.
+21. Menus: o Windows não tem a barra de menus do Mac. Os itens do menu do app ("Sobre o AulaCast" e "Mostrar pasta de
+    dados") vão para o menu da janela (Alt+Espaço), e os atalhos do Mac viram Ctrl+Shift+D, Ctrl+W e Ctrl+Alt+I (abre e
+    fecha o painel, o ⌥⌘I).
+22. Capturas do CI (`AulaCast.exe --capturas <pasta>`): o `MainViewModel` é o de verdade, com servidor e captura de exemplo
+    (`Demo.cs`); cada cena é montada pelas mesmas entradas do servidor e desenhada em 1280×800. Não há capturas do Mac no
+    repositório: a comparação é com o código SwiftUI (layout, textos, tokens).
 
 ## Bloqueios
 Nenhum por enquanto.

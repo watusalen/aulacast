@@ -204,3 +204,15 @@ public class ModelosTests
         Assert.Equal((1920, 1080), (VideoResolution.P1080.Width(), VideoResolution.P1080.Height()));
     }
 }
+
+public class TamanhoDeArquivoTests
+{
+    [Theory]
+    [InlineData(0, "Zero KB")]
+    [InlineData(532, "532 bytes")]
+    [InlineData(48_200, "48 KB")]
+    [InlineData(1_234_567, "1,2 MB")]
+    [InlineData(10_000_000, "10 MB")]
+    [InlineData(3_456_789_012, "3,46 GB")]
+    public void FormataComoOFinder(long bytes, string esperado) => Assert.Equal(esperado, TamanhoDeArquivo.Formatar(bytes));
+}

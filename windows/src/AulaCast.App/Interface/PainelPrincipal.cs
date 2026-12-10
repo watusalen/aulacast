@@ -34,6 +34,7 @@ public sealed class PainelPrincipal : Grid
     private bool atualizacaoPendente;
     private TextBlock? cronometro;
     private ImageSource? previaDaFonte;
+    private Panel? telaDaImagem;
 
     public Func<Aba, IPainelLateral>? CriarPainel { get; set; }
 
@@ -41,6 +42,7 @@ public sealed class PainelPrincipal : Grid
     {
         this.ctx = ctx;
         abaDoPainel = AbaExt.DeChave(ctx.Preferencias.AbaDoPainel);
+        ctx.IrPara = IrPara;
         Background = M3.SurfaceContainerLow;
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(88) });
@@ -54,6 +56,8 @@ public sealed class PainelPrincipal : Grid
         Children.Add(barra.NaLinha(1));
         Grid.SetRowSpan(camadas, 2);
         Children.Add(camadas);
+        aviso = new Snackbar(ctx);
+        camadas.Children.Add(aviso);
 
         Vm.PropertyChanged += Mudou;
         ctx.Captura.PropertyChanged += Mudou;
@@ -140,6 +144,8 @@ public sealed class PainelPrincipal : Grid
         MontarPalco();
         MontarBarra();
         MontarLateral();
+        MontarPerfil();
+        aviso.Atualizar();
         if (painelAvisado != PainelAberto) { painelAvisado = PainelAberto; PainelMudou?.Invoke(PainelAberto); }
     }
 
@@ -169,7 +175,7 @@ public sealed class PainelPrincipal : Grid
                     {
                         if (Vm.IsStreaming) return;
                         previaDaFonte = Imagens.DeBGRA(img);
-                        if (imagemDoPalco.Parent != null) imagemDoPalco.Source = previaDaFonte;
+                        if (telaDaImagem != null) imagemDoPalco.Source = previaDaFonte;
                         else MontarPalco();
                     });
                 }
@@ -186,7 +192,7 @@ public sealed class PainelPrincipal : Grid
         {
             if (!Vm.IsStreaming) return;
             imagemDoPalco.Source = fonte;
-            if (imagemDoPalco.Parent == null) MontarPalco();
+            if (telaDaImagem == null) MontarPalco();
         });
     }
 
@@ -207,8 +213,10 @@ public sealed class PainelPrincipal : Grid
         var tela = new Grid { Background = M3.Palco, CornerRadius = new CornerRadius(M3.Canto.ExtraGrande) };
         var imagem = Vm.IsStreaming ? imagemDoPalco.Source : previaDaFonte;
         if (!Vm.IsStreaming) imagemDoPalco.Source = previaDaFonte;
-        if (imagemDoPalco.Parent is Panel antigo) antigo.Children.Remove(imagemDoPalco);
-        if (imagem != null) tela.Children.Add(imagemDoPalco);
+        // O `Parent` do XAML pode vir nulo com a imagem ainda presa à tela antiga: a tela é guardada.
+        telaDaImagem?.Children.Remove(imagemDoPalco);
+        telaDaImagem = null;
+        if (imagem != null) { tela.Children.Add(imagemDoPalco); telaDaImagem = tela; }
         else tela.Children.Add(PalcoVazio());
         if (Vm.IsStreaming && Vm.IsPaused)
         {
@@ -476,6 +484,24 @@ public sealed class PainelPrincipal : Grid
     // MARK: Camadas (perfil do participante e avisos)
 
     public void PorCamada(FrameworkElement camada) => camadas.Children.Add(camada);
+
+    // MARK: Perfil do participante (por cima de tudo)
+
+    private readonly Snackbar aviso;
+    private PerfilDoParticipante? perfil;
+    private string? perfilDe;
+
+    private void MontarPerfil()
+    {
+        var id = Vm.AlunoAberto;
+        if (id == perfilDe) return;
+        if (perfil != null) camadas.Children.Remove(perfil);
+        perfil = null;
+        perfilDe = id;
+        if (id == null) return;
+        perfil = new PerfilDoParticipante(ctx, id);
+        camadas.Children.Insert(0, perfil);   // o aviso fica por cima, como no Mac
+    }
 }
 
 /// Área ainda sem tela própria (só durante o port).

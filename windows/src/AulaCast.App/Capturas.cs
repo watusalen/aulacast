@@ -64,6 +64,52 @@ internal static class Capturas
                 Demo.Conversa(vm);
                 p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
             }, escuro: true);
+            await Cena("10-participantes", true, Aba.Alunos, async (vm, cap, p) =>
+            {
+                await vm.StartStream();
+                Demo.Conectar(vm);
+                vm.DidToggleHandRaise("C3", "Camila Duarte", true);
+                vm.DidChangeWatching("D4", false);
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+            });
+            await Cena("11-perfil", true, Aba.Alunos, async (vm, cap, p) =>
+            {
+                await vm.StartStream();
+                Demo.Conectar(vm);
+                vm.DidChangeWatching("A1", false);
+                vm.DidChangeWatching("A1", true);
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                vm.AbrirPerfil("A1");
+            });
+            await Cena("12-ferramentas", true, Aba.Ferramentas, async (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                vm.DidToggleHandRaise("B2", "Bruno Carvalho", true);
+                Demo.Recebidos();
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                await Task.CompletedTask;
+            });
+            await Cena("13-arquivos", true, Aba.Arquivos, async (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                Demo.Arquivos(vm);
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                await Task.CompletedTask;
+            });
+            await Cena("14-recebidos", true, Aba.Arquivos, async (vm, cap, p) =>
+            {
+                Demo.Conectar(vm);
+                Demo.Recebidos();
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                await Task.CompletedTask;
+            }, aba => aba == Aba.Arquivos && atual != null ? new PainelArquivos(atual, comecarNosRecebidos: true) : null);
+            await Cena("15-configuracoes", true, Aba.Configuracoes, (vm, cap, p) => { p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide())); return Task.CompletedTask; });
+            await Cena("16-aviso-salvo", false, Aba.Apresentar, (vm, cap, p) =>
+            {
+                p.DefinirPrevia(Imagens.DeBGRA(Demo.Slide()));
+                vm.AvisoDaChamada = new AvisoDaChamada("Lista dos participantes salva", Path.Combine(PastasDoApp.Chamadas, "exemplo.csv"));
+                return Task.CompletedTask;
+            });
             await Avulsa("08-qualidade", ctx => Interface.Qualidade.Montar(ctx));
             await Avulsa("09-sobre", _ => Sobre.Conteudo());
             janela.Close();
