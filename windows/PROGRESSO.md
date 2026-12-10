@@ -16,7 +16,7 @@ O app WinUI (`windows/src/AulaCast.App`) só compila no Windows: conferir pelo C
 | :--- | :--- |
 | 0. Base | Pronta (antes desta branch) |
 | 1. Contrato | Pronta (PR #3 e #4) |
-| 2. Núcleo | Modelos e gerenciadores prontos (participantes, chat, lista de presença, enquetes, 21, métricas); falta a orquestração (MainViewModel) |
+| 2. Núcleo | Pronto: modelos, gerenciadores e a orquestração (`MainViewModel` em `Orquestracao/`, com contratos para captura, codificadores, mDNS, atividade e permissão) |
 | 3. Servidor | Pronto no núcleo: HTTP/WebSocket sobre sockets, página, vídeo MJPEG e fMP4, arquivos nos dois sentidos, métricas da sessão; testes de ponta a ponta com `ClientWebSocket` e `HttpClient` |
 | 4. Vídeo e rede no Windows | A fazer |
 | 5. App (telas, MSIX) | Esqueleto no CI: compila, abre, salva captura e gera MSIX sem assinatura |
@@ -25,18 +25,18 @@ O app WinUI (`windows/src/AulaCast.App`) só compila no Windows: conferir pelo C
 | Item | Núcleo | Windows | Observação |
 | :--- | :--- | :--- | :--- |
 | Transmissão: monitor ou janela, troca ao vivo | | | |
-| Apps ocultos | | | |
-| Qualidade (resolução, fps) e pausa | | | |
-| Sala de espera | | | |
-| Participantes com perfil | | | |
-| Lista de presença em CSV | | | |
-| Chat, mensagem fixada, chat visível | Servidor pronto | | |
-| Mão levantada | Servidor pronto | | |
-| Enquete | | | |
-| Arquivos nos dois sentidos | Servidor pronto (download e envio) | | |
-| 21 com painel do anfitrião | | | |
-| Métricas | | | |
-| Permissões e avisos | | | |
+| Apps ocultos | Lista persistida (`HiddenAppsStore`, JSON em `%LOCALAPPDATA%`) | | |
+| Qualidade (resolução, fps) e pausa | Pausa e fps ao vivo prontos | | |
+| Sala de espera | Pronta (abre ao abrir o app, reabre sozinha) | | |
+| Participantes com perfil | Pronto (lista por pessoa, perfil por nome) | | |
+| Lista de presença em CSV | Pronta (uma por transmissão, aviso em fila) | | |
+| Chat, mensagem fixada, chat visível | Pronto | | |
+| Mão levantada | Pronta | | |
+| Enquete | Pronta (CSV ao parar) | | |
+| Arquivos nos dois sentidos | Prontos (compartilhar, downloads, recebidos) | | |
+| 21 com painel do anfitrião | Pronto (espera e pausa) | | |
+| Métricas | Pronto (arquivo da sessão, eventos de config, chat, mdns, rede) | | |
+| Permissões e avisos | Fluxo pronto (recados do Mac; texto do Windows para as Configurações) | | |
 | Menus enxutos | | | |
 
 ## Testes do Swift portados
@@ -66,6 +66,8 @@ Seções de `src/tests/aulacast-tests` e quantas verificações já têm equival
 | Seção 18 endereço para a turma | 8 | 8 | mais 2 casos do Windows (Wi-Fi e cabo pelo tipo) |
 | Seções 23 e 25 arquivos e downloads | 16 | 16 | |
 | RecebimentoTests | 19 | 19 | mais o envio de ponta a ponta |
+| MainViewModel: seções 1, 10, 13, 20, 21, 23, 25-29, SalaDeEspera, PermissaoDeTela, PerfilChamada (VM), Enquete (VM), Recebidos (VM) | ~150 | ~150 | dublês iguais aos do `TestDoubles.swift`; esperas trocadas por `await` |
+| OcultacaoDoApp: armazenamento | 4 | 4 | a parte de exclusão da captura fica para o Windows |
 
 ## Decisões
 1. Uma branch só (`port-windows`), PR rascunho, sem merge (pedido do titular para esta tarefa).
@@ -95,3 +97,9 @@ Nenhum por enquanto.
 
 ## O que só o titular pode fazer
 (preenchido ao longo do trabalho)
+9. `MainViewModel` no núcleo, com contratos (`ICapturaDeTela`, `ICodificadorH264`, `INomeNaRede`...). `StartStream`/`StopStream`
+   devolvem `Task` (o Mac usa `Task {}` dentro): o app não espera, os testes esperam e dispensam os `sleep`. Na queda do servidor
+   a sala fecha antes de a parada correr, para o mesmo efeito do Mac (sem `STREAM_ENDED` sem sala).
+10. Permissão de captura: o Windows 10 2004+ e o 11 não pedem permissão a um app desktop; `PermissaoConcedida` é o padrão e o
+    texto de recusa aponta para Configurações > Privacidade e segurança > Captura de tela.
+11. Apps ocultos guardam o caminho do executável no campo `bundleID` (mesmo JSON do Mac), em `%LOCALAPPDATA%\AulaCast\apps-ocultos.json`.

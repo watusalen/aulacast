@@ -20,6 +20,22 @@ public static class ParametrosDoCodificador
     public const int TaxaMinimaBps = 1_200_000;
     public const int TaxaMaximaBps = 4_000_000;
     public const double IntervaloMaxEntreChavesSeg = 2.0;
+    /// Bits por pixel por quadro para a taxa média (~2,5 Mbps em 1080p30) e folga dos picos.
+    public const double BitsPorPixelPorQuadro = 0.04, MultiplicadorDoTeto = 1.5;
+
+    public static int TaxaMediaBps(int largura, int altura, int fps)
+    {
+        var bruta = (double)largura * altura * Math.Max(1, fps) * BitsPorPixelPorQuadro;
+        return (int)Math.Min(Math.Max(bruta, TaxaMinimaBps), TaxaMaximaBps);
+    }
+
+    /// Média alvo, teto de picos (bytes numa janela de 1 s) e intervalo máximo entre quadros-chave, em quadros.
+    public static (int TaxaMediaBps, int TetoEmBytes, int IntervaloChaveQuadros) ParametrosDeTaxa(int largura, int altura, int fps)
+    {
+        fps = Math.Max(1, fps);
+        var media = TaxaMediaBps(largura, altura, fps);
+        return (media, (int)(media * MultiplicadorDoTeto / 8), (int)IntervaloMaxEntreChavesSeg * fps);
+    }
 }
 
 /// Uma interface de rede ativa com endereço IPv4. `Tipo`: "wifi", "cabo" ou nulo.
@@ -75,7 +91,7 @@ public static class SessionEnvironment
 
 /// Escuta de rede e roteamento HTTP/WebSocket (`NetworkListenerService`): HTTP/1.1 escrito à mão
 /// sobre TCP, como no Mac, para cada resposta sair byte a byte igual.
-public sealed class NetworkListenerService
+public sealed class NetworkListenerService : IServidorDeRede
 {
     public bool IsRunning { get; private set; }
     /// A porta em que o servidor está (ou ficará) no ar. Com reserva, escolhida a cada `Start()`.
