@@ -40,3 +40,5 @@ em Linux e não abrem um app de Windows.
 - Mudança na página do participante precisa funcionar nos dois apps (o CI roda os testes da página).
 - O app de Windows só é conferido de verdade numa máquina Windows; a nuvem cobre núcleo e servidor.
 - Plano e riscos em [port-windows.md](../port-windows.md).
+- Atualização durante o port: o servidor ficou sobre `System.Net.Sockets`, com o HTTP/1.1 escrito à mão
+  como no Mac, e não Kestrel (decisão 7 de `windows/PROGRESSO.md`); o visual das telas está no ADR-015.

@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- App do anfitrião para Windows (WinUI 3). Só compila no Windows: o CI confere (windows.yml).
+       Visual igual ao do Mac (ADR-015): Material 3 Expressive, não Fluent. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.22621.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Telas em C#, sem arquivos .xaml (ADR-015): o compilador de XAML só roda no Windows, e assim o
+         app também compila no Linux para conferir antes do CI. O Main é o nosso (Programa.cs). -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.18362.0</SupportedOSPlatformVersion>
+    <RootNamespace>AulaCast.App</RootNamespace>
+    <AssemblyName>AulaCast</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- Sem o runtime instalado à parte: o Windows App SDK vai junto (exe solto e MSIX). -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <!-- Ícones gerados no build por windows/scripts/gerar-icones.py (como o Mac, nada de imagem versionada). -->
+    <!-- Instâncias estáticas das fontes de src/web-assets/fonts, geradas no build (windows/scripts/gerar-fontes.py). -->
+    <PastaDasFontes>$(MSBuildThisFileDirectory)obj\fontes\</PastaDasFontes>
+    <PastaDosIcones>$(MSBuildThisFileDirectory)obj\icones\</PastaDosIcones>
+    <Nullable>enable</Nullable>
+    <!-- Avisos do gerador de XAML viram erro no código nosso, não nos arquivos gerados. -->
+    <WarningsNotAsErrors>CS8669</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AulaCast.Plataforma\AulaCast.Plataforma.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+  </ItemGroup>
+
+  <!-- Fontes e página do participante vêm de src/web-assets: copiadas no build, nunca duplicadas. -->
+  <ItemGroup>
+    <Content Include="..\..\..\src\web-assets\**\*" Exclude="..\..\..\src\web-assets\tests\**;..\..\..\src\web-assets\node_modules\**" Link="web-assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <!-- Gera os ícones e as fontes antes de compilar, se ainda não existirem (Python com Pillow e fontTools). -->
+  <Target Name="GerarIcones" BeforeTargets="PrepareForBuild" Condition="!Exists('$(PastaDosIcones)AulaCast.ico')">
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\scripts\gerar-icones.py&quot; &quot;$(PastaDosIcones.TrimEnd('\'))&quot;" />
+  </Target>
+  <Target Name="GerarFontes" BeforeTargets="PrepareForBuild" Condition="!Exists('$(PastaDasFontes)AulaCastIconesCheios.ttf')">
+    <Exec Command="python &quot;$(MSBuildThisFileDirectory)..\..\scripts\gerar-fontes.py&quot; &quot;$(MSBuildThisFileDirectory)..\..\..\src\web-assets\fonts&quot; &quot;$(PastaDasFontes.TrimEnd('\'))&quot;" />
+  </Target>
+
+  <!-- Inclui o que foi gerado. O metadado vem qualificado (%(_Gerado.Filename)): um %(Filename) solto
+       dentro de um target faria lote sobre todos os itens Content e trocaria o Link de cada um. -->
+  <Target Name="IncluirGerados" AfterTargets="GerarIcones;GerarFontes" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <_Icone Include="$(PastaDosIcones)*.png" />
+      <_Fonte Include="$(PastaDasFontes)*.ttf" />
+      <Content Include="@(_Icone)" Link="Assets\%(_Icone.Filename)%(_Icone.Extension)" CopyToOutputDirectory="PreserveNewest" />
+      <Content Include="@(_Fonte)" Link="Assets\Fonts\%(_Fonte.Filename)%(_Fonte.Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+    <PropertyGroup>
+      <ApplicationIcon>$(PastaDosIcones)AulaCast.ico</ApplicationIcon>
+    </PropertyGroup>
+  </Target>
+</Project>

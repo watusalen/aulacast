@@ -31,6 +31,24 @@ function el(tag, classe, texto) {
 
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
+/** O ícone de enquete do botão da barra (a fonte recortada de ícones não tem um): três barras. */
+function iconeDeEnquete() {
+  if (typeof document.createElementNS !== 'function') return null;
+  const SVG = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('class', 'icone');
+  for (const [x, y, h] of [[4, 12, 8], [10, 4, 16], [16, 9, 11]]) {
+    const r = document.createElementNS(SVG, 'rect');
+    r.setAttribute('x', String(x)); r.setAttribute('y', String(y));
+    r.setAttribute('width', '4'); r.setAttribute('height', String(h));
+    r.setAttribute('rx', '1.5'); r.setAttribute('fill', 'currentColor');
+    s.appendChild(r);
+  }
+  return s;
+}
+
 export class PollPanel {
   /**
    * @param {{ enviar: Function, onNovidade?: Function }} opcoes
@@ -207,6 +225,8 @@ export class PollPanel {
     this.raiz.appendChild(this.aviso);
     if (this.enquetes.length === 0) {
       const vazio = el('div', 'vazio');
+      const icone = iconeDeEnquete();
+      if (icone) vazio.appendChild(icone);
       vazio.appendChild(el('p', 'vazio-titulo', 'Nenhuma enquete agora'));
       vazio.appendChild(el('p', 'vazio-sub', 'Quando o anfitrião abrir uma, ela aparece aqui'));
       this.raiz.appendChild(vazio);

@@ -33,7 +33,10 @@ laboratório, suporte técnico.
 - **Quem transmite:** Mac com macOS 13 (Ventura) ou mais recente.
 - **Quem assiste:** navegador atual (Chrome, Edge, Firefox ou Safari), no computador ou no celular,
   na mesma rede do Mac.
-- **Windows:** em desenvolvimento.
+- **Windows (em teste):** Windows 10 versão 1903 ou mais recente, ou Windows 11. O app de Windows tem o
+  mesmo visual e as mesmas funções do Mac (ADR-015) e usa a mesma página do participante. Ainda falta a
+  publicação na Microsoft Store e a conferida numa máquina real; o estado está em
+  [windows/PROGRESSO.md](windows/PROGRESSO.md) e o plano em [docs/port-windows.md](docs/port-windows.md).
 
 ## Privacidade
 

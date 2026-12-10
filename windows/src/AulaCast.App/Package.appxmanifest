@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pacote MSIX (fase 5). A identidade é a do app reservado no Partner Center (Identidade do produto);
+     a Microsoft Store assina o pacote no envio. O CI gera um pacote sem assinatura, para enviar à loja. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  IgnorableNamespaces="uap rescap desktop2">
+
+  <Identity Name="MatusalenAlves.AulaCast" Publisher="CN=C42C833A-A4F5-4DF7-A2DF-B7DF50D4254B" Version="1.0.0.0" />
+
+  <Properties>
+    <DisplayName>AulaCast</DisplayName>
+    <PublisherDisplayName>Matusalen Alves</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="pt-BR"/>
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="AulaCast"
+        Description="Transmita a tela para os participantes na rede local"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <Capability Name="privateNetworkClientServer" />
+    <Capability Name="internetClientServer" />
+  </Capabilities>
+
+  <!-- Os participantes chegam pela rede local: página e vídeo (TCP 80, reserva 8080) e o nome
+       aulacast.local (mDNS, UDP 5353). Sem isto o Windows bloquearia as conexões de entrada. Todos os
+       perfis de rede: o Wi-Fi de uma sala costuma ser classificado como público (decisão 18). -->
+  <Extensions>
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="AulaCast.exe">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="80" LocalPortMax="80" Profile="all" />
+        <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="8080" LocalPortMax="8080" Profile="all" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="5353" LocalPortMax="5353" Profile="all" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+</Package>

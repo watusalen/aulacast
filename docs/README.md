@@ -50,3 +50,4 @@ Nunca se apaga um ADR: quando a decisão muda, cria-se outro e o antigo fica "Su
 | [ADR-012](adr/ADR-012-enquete-atravessa-o-inicio-da-transmissao.md) | A enquete aberta atravessa o início da transmissão; contagem por pessoa | Proposto |
 | [ADR-013](adr/ADR-013-jogo-de-21-e-envio-de-arquivos.md) | Jogo de 21 na sala de espera e envio de arquivos do participante | Proposto |
 | [ADR-014](adr/ADR-014-port-windows-dotnet.md) | Port para Windows em C#/.NET 8, na pasta `windows/`, núcleo testado no Linux | Proposto |
+| [ADR-015](adr/ADR-015-aparencia-do-app-de-windows.md) | App de Windows com o visual do Mac (Material 3 Expressive), telas em C# | Proposto |
