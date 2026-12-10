@@ -12,7 +12,7 @@ o lado do anfitrião.
 | Mac (Swift) | Windows (C# / .NET 8) | Onde roda o teste |
 | :--- | :--- | :--- |
 | Regras e estado: `models/`, `managers/` | `AulaCast.Core` | Linux e Windows |
-| Servidor HTTP/WebSocket (`Network.framework`) | Kestrel (ASP.NET Core), no mesmo núcleo | Linux e Windows |
+| Servidor HTTP/WebSocket (`Network.framework`) | `System.Net.Sockets`, HTTP escrito à mão como no Mac, no mesmo núcleo | Linux e Windows |
 | Empacotador fMP4 (`FMP4Packager`) | Porte direto, no núcleo | Linux e Windows |
 | Captura (`ScreenCaptureKit`) | `Windows.Graphics.Capture` | só Windows |
 | H.264 por hardware (`VideoToolbox`) | Media Foundation (codificador H.264 do sistema) | só Windows |
@@ -33,7 +33,7 @@ inteiras na nuvem, sem Windows; as duas últimas precisam de uma máquina Window
 2. **Núcleo.** Portar, cada um com os testes do Swift equivalentes: lista de presença e identidade
    (`AttendanceLedger`, `ChamadaCSV`), chat, enquete (`EnqueteManagerService`, `EnqueteCSV`), jogo
    (`JogoManagerService`), métricas e pastas de dados.
-3. **Servidor.** Kestrel servindo `src/web-assets` (copiado no build, nunca duplicado no repositório)
+3. **Servidor.** Sockets TCP com o HTTP/1.1 do Mac (não Kestrel: ver a decisão 7 de `windows/PROGRESSO.md`) servindo `src/web-assets` (copiado no build, nunca duplicado no repositório)
    e as rotas `/ws`, `/stream.mp4`, `/stream`, `/arquivos/<id>` e `/upload/`. Porta 80 com reserva na
    8080 (ADR-002). Teste de ponta a ponta no Linux: um cliente WebSocket real faz IDENTIFY, chat,
    enquete e uma rodada de 21. Os testes da página (`node --test`) continuam valendo para os dois apps.
