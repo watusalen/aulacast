@@ -69,3 +69,56 @@ public class RegioesTests
     [InlineData(5000, 6)]
     public void ColunasPelaLargura(double largura, int esperado) => Assert.Equal(esperado, NomeDaFonte.Colunas(largura));
 }
+
+public class EncaixarTests
+{
+    [Fact]
+    public void JanelaMaisEstreitaFicaCentralizadaComFaixasPretas()
+    {
+        var origem = ImagemBGRA.Vazia(100, 100);
+        Array.Fill(origem.Pixels, (byte)200);
+        var r = Imagem.Encaixar(origem, 200, 100);
+        Assert.Equal((200, 100), (r.Largura, r.Altura));
+        Assert.Equal(0, r.Pixels[0]);                       // faixa da esquerda
+        Assert.Equal(255, r.Pixels[3]);
+        Assert.Equal(200, r.Pixels[(50 * 200 + 100) * 4]);  // meio
+        Assert.Equal(0, r.Pixels[(50 * 200 + 199) * 4]);    // faixa da direita
+    }
+
+    [Fact]
+    public void MesmoTamanhoNaoMuda()
+    {
+        var origem = ImagemBGRA.Vazia(8, 4);
+        Assert.Same(origem, Imagem.Encaixar(origem, 8, 4));
+    }
+}
+
+public class WifiDoNetshTests
+{
+    [Fact]
+    public void LeAsChavesEmIngles()
+    {
+        var w = WifiDoNetsh.Ler("    Name                   : Wi-Fi\r\n    State                  : connected\r\n    Channel                : 36\r\n    Receive rate (Mbps)    : 866.7\r\n    Transmit rate (Mbps)   : 780\r\n    Signal                 : 90%\r\n");
+        Assert.NotNull(w);
+        Assert.Equal(-55, w!["rssi"]);
+        Assert.Equal(780.0, w["taxaTxMbps"]);
+        Assert.Equal(36, w["canal"]);
+        Assert.Equal(0, w["ruido"]);
+    }
+
+    [Fact]
+    public void LeAsChavesEmPortuguesEORssiQuandoExiste()
+    {
+        var w = WifiDoNetsh.Ler("    Estado                 : conectado\n    Canal                  : 6\n    Taxa de transmissão (Mbps) : 144,4\n    Sinal                  : 70%\n    Rssi                   : -61\n");
+        Assert.Equal(-61, w!["rssi"]);
+        Assert.Equal(144.4, w["taxaTxMbps"]);
+        Assert.Equal(6, w["canal"]);
+    }
+
+    [Fact]
+    public void ForaDoWifiENulo()
+    {
+        Assert.Null(WifiDoNetsh.Ler("There is no wireless interface on the system."));
+        Assert.Null(WifiDoNetsh.Ler("    State                  : disconnected\n"));
+    }
+}

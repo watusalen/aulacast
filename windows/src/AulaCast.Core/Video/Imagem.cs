@@ -142,6 +142,23 @@ public static class Imagem
         return saida;
     }
 
+    /// Põe a imagem dentro de `largura`×`altura` sem distorcer: reduz para caber e centraliza, com
+    /// faixas pretas onde sobrar. É o que o ScreenCaptureKit faz quando a janela transmitida muda de
+    /// tamanho e a saída continua a mesma (o codificador não troca de tamanho no meio da sessão).
+    public static ImagemBGRA Encaixar(ImagemBGRA origem, int largura, int altura)
+    {
+        if (origem.Largura == largura && origem.Altura == altura) return Redimensionar(origem, largura, altura);
+        var fator = Math.Min((double)largura / Math.Max(1, origem.Largura), (double)altura / Math.Max(1, origem.Altura));
+        int w = Math.Clamp((int)Math.Round(origem.Largura * fator), 1, largura), h = Math.Clamp((int)Math.Round(origem.Altura * fator), 1, altura);
+        var reduzida = Redimensionar(origem, w, h);
+        var saida = ImagemBGRA.Vazia(largura, altura);
+        for (var i = 3; i < saida.Pixels.Length; i += 4) saida.Pixels[i] = 255;
+        int x0 = (largura - w) / 2, y0 = (altura - h) / 2;
+        for (var y = 0; y < h; y++)
+            Buffer.BlockCopy(reduzida.Pixels, y * reduzida.Stride, saida.Pixels, (y0 + y) * saida.Stride + x0 * 4, w * 4);
+        return saida;
+    }
+
     /// Pinta de preto os retângulos (em pixels da imagem): é como o Windows esconde da transmissão a
     /// janela de um app oculto, já que a captura do monitor não exclui janelas de outros apps.
     public static void Tapar(ImagemBGRA img, IEnumerable<(int X, int Y, int Largura, int Altura)> retangulos)
